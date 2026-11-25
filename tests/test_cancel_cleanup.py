@@ -6,6 +6,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from zipper9_ui.bridge.worker import CompressionWorker, list_archive_entries
@@ -64,6 +65,41 @@ class TestCancelCleanup(unittest.TestCase):
 
         self.assertFalse(os.path.exists(dummy_file), "폴더 내 불완전 파일이 삭제되어야 합니다.")
         self.assertFalse(os.path.exists(self.extract_dir), "잔여 폴더도 자동 삭제되어야 합니다.")
+
+    def test_cleanup_preserves_preexisting_files_when_extract_fails(self):
+        """기존 파일이 있는 폴더(바탕화면 등)에서 해제 실패 시 기존 파일이 절대 삭제되지 않는지 검증"""
+        worker = CompressionWorker()
+        existing_file = os.path.join(self.extract_dir, "important_existing.txt")
+        existing_sub = os.path.join(self.extract_dir, "existing_folder")
+        os.makedirs(existing_sub, exist_ok=True)
+        existing_nested = os.path.join(existing_sub, "notes.md")
+
+        with open(existing_file, "w", encoding="utf-8") as f:
+            f.write("keep me safe")
+        with open(existing_nested, "w", encoding="utf-8") as f:
+            f.write("keep nested safe")
+
+        bad_archive = os.path.join(self.test_dir, "corrupted_bad.zip")
+        with open(bad_archive, "wb") as f:
+            f.write(b"NOT_A_VALID_ARCHIVE_CONTENT")
+
+        with self.assertRaises(Exception):
+            worker.extract_sync(bad_archive, self.extract_dir)
+
+        self.assertTrue(os.path.isfile(existing_file), "기존 파일이 롤백 중 삭제되면 안 됩니다!")
+        self.assertTrue(os.path.isfile(existing_nested), "기존 하위 폴더 파일이 삭제되면 안 됩니다!")
+
+    def test_cleanup_called_only_once_on_extract_failure(self):
+        """7z 해제 실패 시 롤백 클린업이 1회만 호출되는지 검증"""
+        worker = CompressionWorker()
+        bad_archive = os.path.join(self.test_dir, "corrupted_once.zip")
+        with open(bad_archive, "wb") as f:
+            f.write(b"BROKEN_ZIP_BYTES")
+
+        with patch.object(worker, "_cleanup_corrupted_extractions", wraps=worker._cleanup_corrupted_extractions) as spy_cleanup:
+            with self.assertRaises(Exception):
+                worker.extract_sync(bad_archive, self.extract_dir)
+            self.assertEqual(spy_cleanup.call_count, 1)
 
 
 if __name__ == "__main__":

@@ -149,7 +149,7 @@ class InstantProgressDialog(ctk.CTk):
         # 3. 현재 처리 파일명
         self.lbl_file = ctk.CTkLabel(
             container,
-            text="준비 중...",
+            text=t("instant_preparing"),
             font=ctk.CTkFont(family=mono_font, size=10),
             text_color=("#868e96", "gray65"),
             anchor="w",
@@ -171,7 +171,7 @@ class InstantProgressDialog(ctk.CTk):
 
         self.btn_cancel = ctk.CTkButton(
             bottom_frame,
-            text="취소",
+            text=t("instant_cancel"),
             width=72,
             height=28,
             corner_radius=6,
@@ -243,7 +243,7 @@ class InstantProgressDialog(ctk.CTk):
         self.result_status = "SUCCESS"
         self.progress_bar.set(1.0)
         self.lbl_percentage.configure(text="100%")
-        self.lbl_file.configure(text="✨ 완료되었습니다!", text_color=("#2b8a3e", "#51cf66"))
+        self.lbl_file.configure(text=t("instant_done"), text_color=("#2b8a3e", "#51cf66"))
         self.btn_cancel.configure(state="disabled")
 
         try:
@@ -265,7 +265,7 @@ class InstantProgressDialog(ctk.CTk):
             self.destroy()
             return
 
-        if "취소" in err_msg or self.result_status == "CANCEL":
+        if "취소" in err_msg or "cancel" in err_msg.lower() or self.result_status == "CANCEL":
             self.result_status = "CANCEL"
             if self.on_cancel_cleanup:
                 try:
@@ -289,8 +289,8 @@ class InstantProgressDialog(ctk.CTk):
             return
         self.is_done = True
         self.result_status = "CANCEL"
-        self.btn_cancel.configure(text="취소 중...", state="disabled")
-        self.lbl_file.configure(text="작업을 취소하고 있습니다...", text_color="#fa5252")
+        self.btn_cancel.configure(text=t("instant_cancelling"), state="disabled")
+        self.lbl_file.configure(text=t("instant_cancelling_msg"), text_color="#fa5252")
         self.worker.cancel()
 
         if self.on_cancel_cleanup:
@@ -412,12 +412,12 @@ def show_native_notification(title: str, message: str, is_error: bool = False):
 def run_instant_compress(target_path: str) -> bool:
     """일반 파일 또는 폴더를 현재 위치에 초고속 .zip으로 즉시 압축합니다."""
     try:
-        set_language(load_settings().get("language", "KO"))
+        set_language(load_settings().get("lang", "EN"))
     except Exception:
         pass
 
     if not os.path.exists(target_path):
-        show_native_notification(t("dialog_error"), f"대상을 찾을 수 없습니다:\n{target_path}", is_error=True)
+        show_native_notification(t("dialog_error"), t("instant_err_target_not_found", path=target_path), is_error=True)
         return False
 
     target_abs = os.path.abspath(target_path)
@@ -445,8 +445,8 @@ def run_instant_compress(target_path: str) -> bool:
                 pass
 
     dialog = InstantProgressDialog(
-        title="⚡ zipper9 - 압축 진행 중",
-        operation_name="압축 진행 중...",
+        title=t("instant_title_compress"),
+        operation_name=t("status_compressing"),
         target_name=os.path.basename(target_abs),
         worker_task_fn=do_compress,
         on_cancel_cleanup=cleanup_on_cancel,
@@ -459,7 +459,11 @@ def run_instant_compress(target_path: str) -> bool:
         return False
     else:
         if dialog.error_message:
-            show_native_notification("압축 오류", f"압축 중 오류가 발생했습니다:\n{dialog.error_message}", is_error=True)
+            show_native_notification(
+                t("instant_err_compress_title"),
+                t("err_compress_failed", err=dialog.error_message),
+                is_error=True,
+            )
         return False
 
 
@@ -472,12 +476,12 @@ def run_instant_extract(archive_path: str) -> str:
         "ERROR": 오류 발생
     """
     try:
-        set_language(load_settings().get("language", "KO"))
+        set_language(load_settings().get("lang", "EN"))
     except Exception:
         pass
 
     if not os.path.exists(archive_path):
-        show_native_notification(t("dialog_error"), f"압축 파일을 찾을 수 없습니다:\n{archive_path}", is_error=True)
+        show_native_notification(t("dialog_error"), t("instant_err_archive_not_found", path=archive_path), is_error=True)
         return "ERROR"
 
     archive_abs = os.path.abspath(archive_path)
@@ -540,8 +544,8 @@ def run_instant_extract(archive_path: str) -> str:
             pass
 
     dialog = InstantProgressDialog(
-        title="⚡ zipper9 - 압축 해제 중",
-        operation_name="압축 해제 중...",
+        title=t("instant_title_extract"),
+        operation_name=t("status_extracting"),
         target_name=os.path.basename(archive_abs),
         worker_task_fn=do_extract,
         on_cancel_cleanup=cleanup_on_cancel,
@@ -556,5 +560,9 @@ def run_instant_extract(archive_path: str) -> str:
         return "CANCEL"
     else:
         if dialog.error_message:
-            show_native_notification("해제 오류", f"압축 해제 중 오류가 발생했습니다:\n{dialog.error_message}", is_error=True)
+            show_native_notification(
+                t("instant_err_extract_title"),
+                t("err_extract_failed", err=dialog.error_message),
+                is_error=True,
+            )
         return "ERROR"

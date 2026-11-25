@@ -965,7 +965,7 @@ class Zipper9App(ctk.CTk):
 
         self.lbl_sources_summary = ctk.CTkLabel(
             toolbar,
-            text="항목: 0개 (0.0 B)",
+            text=t("summary_items_count", count=0, size="0.0 B"),
             text_color=("#6c757d", "gray"),
             font=ctk.CTkFont(size=12),
         )
@@ -1714,7 +1714,7 @@ class Zipper9App(ctk.CTk):
         if target_path in self.selected_sources:
             self.selected_sources.remove(target_path)
             self._update_sources_view()
-            self.lbl_status.configure(text=f"제거됨: {os.path.basename(target_path)}")
+            self.lbl_status.configure(text=t("status_removed_item", name=os.path.basename(target_path)))
 
     # =========================================================================
     # 압축 해제 탭 (Extract Page)
@@ -2286,7 +2286,7 @@ class Zipper9App(ctk.CTk):
 
         self.lbl_status = ctk.CTkLabel(
             prog_frame,
-            text="준비됨 - 파일 또는 폴더를 드래그 앤 드롭하세요",
+            text=t("status_ready"),
             anchor="w",
             font=ctk.CTkFont(size=11),
             text_color=("#495057", "gray75"),
@@ -2514,18 +2514,18 @@ class Zipper9App(ctk.CTk):
     def _toggle_context_menu(self):
         target_state = self.context_menu_switch.get()
         if target_state:
-            self.lbl_status.configure(text="⏳ 탐색기 마우스 우클릭 메뉴를 활성화하는 중...")
+            self.lbl_status.configure(text=t("status_context_enabling"))
         else:
-            self.lbl_status.configure(text="⏳ 탐색기 마우스 우클릭 메뉴를 비활성화하는 중...")
+            self.lbl_status.configure(text=t("status_context_disabling"))
 
         def _worker():
             if target_state:
                 ok = register_context_menu()
                 def _on_done():
                     if ok:
-                        self.lbl_status.configure(text="✅ 탐색기 마우스 우클릭 메뉴가 활성화되었습니다.")
+                        self.lbl_status.configure(text=t("status_context_on"))
                     else:
-                        self.lbl_status.configure(text="❌ 마우스 우클릭 메뉴 활성화 실패")
+                        self.lbl_status.configure(text=t("status_context_on_fail"))
                         self.context_menu_switch.deselect()
                     self.user_settings["context_menu"] = bool(ok and target_state)
                     self.save_current_settings()
@@ -2534,9 +2534,9 @@ class Zipper9App(ctk.CTk):
                 ok = unregister_context_menu()
                 def _on_done():
                     if ok:
-                        self.lbl_status.configure(text="탐색기 마우스 우클릭 메뉴가 비활성화되었습니다.")
+                        self.lbl_status.configure(text=t("status_context_off"))
                     else:
-                        self.lbl_status.configure(text="❌ 마우스 우클릭 메뉴 비활성화 실패")
+                        self.lbl_status.configure(text=t("status_context_off_fail"))
                         self.context_menu_switch.select()
                     self.user_settings["context_menu"] = False
                     self.save_current_settings()
@@ -2547,9 +2547,9 @@ class Zipper9App(ctk.CTk):
     def _toggle_archive_icon(self):
         target_state = bool(self.archive_icon_switch.get())
         if target_state:
-            self.lbl_status.configure(text="⏳ 압축 파일 아이콘을 Windows 탐색기에 연동하는 중...")
+            self.lbl_status.configure(text=t("status_icon_enabling"))
         else:
-            self.lbl_status.configure(text="⏳ 압축 파일 아이콘 연동을 해제하는 중...")
+            self.lbl_status.configure(text=t("status_icon_disabling"))
 
         def _worker():
             if target_state:
@@ -2558,7 +2558,7 @@ class Zipper9App(ctk.CTk):
                     if ok:
                         self.lbl_status.configure(text=t("status_archive_icon_on"))
                     else:
-                        self.lbl_status.configure(text="❌ 압축 파일 아이콘 연동 실패")
+                        self.lbl_status.configure(text=t("status_icon_on_fail"))
                         self.archive_icon_switch.deselect()
                     self.user_settings["archive_icons"] = ok
                     self.save_current_settings()
@@ -2570,7 +2570,7 @@ class Zipper9App(ctk.CTk):
                     if ok:
                         self.lbl_status.configure(text=t("status_archive_icon_off"))
                     else:
-                        self.lbl_status.configure(text="❌ 압축 파일 아이콘 해제 실패")
+                        self.lbl_status.configure(text=t("status_icon_off_fail"))
                         self.archive_icon_switch.select()
                     self.user_settings["archive_icons"] = False
                     self.save_current_settings()
@@ -2778,18 +2778,32 @@ class Zipper9App(ctk.CTk):
                 return
 
         self.progress_bar.set(0.0)
-        self.lbl_status.configure(text=f"[{fmt_type.upper()}] 압축 중: {os.path.basename(out_path)}...")
+        self.lbl_status.configure(
+            text=t("status_compressing_fmt", fmt=fmt_type.upper(), name=os.path.basename(out_path))
+        )
 
         def on_progress(info):
             pct = info["percentage"] / 100.0
             self.progress_bar.set(pct)
             cur_file = info.get("file", "").strip()
             if info.get("total") == 100:
-                status_text = f"압축 중: {cur_file} ({info['percentage']:.0f}%) [{info['elapsed']:.1f}s]"
+                status_text = t(
+                    "status_compress_prog_simple",
+                    file=cur_file,
+                    percent=info["percentage"],
+                    elapsed=info["elapsed"],
+                )
             else:
                 proc = format_bytes(info.get("processed", 0))
                 tot = format_bytes(info.get("total", 0))
-                status_text = f"압축 중: {cur_file} ({proc} / {tot}) - {info['percentage']:.1f}% [{info['elapsed']:.1f}s]"
+                status_text = t(
+                    "status_compress_prog_detail",
+                    file=cur_file,
+                    proc=proc,
+                    tot=tot,
+                    percent=info["percentage"],
+                    elapsed=info["elapsed"],
+                )
             self.lbl_status.configure(text=status_text)
 
         def on_finish(msg):
@@ -3046,7 +3060,7 @@ def main():
                 app.entry_extract_password.focus_set()
             if hasattr(app, "lbl_status"):
                 app.lbl_status.configure(
-                    text=f"🔒 '{os.path.basename(archive)}' 암호로 보호됨. 상단 암호 입력란에 비밀번호를 입력해 주세요."
+                    text=t("status_pwd_protected_hint", name=os.path.basename(archive))
                 )
             app.mainloop()
             sys.exit(0)

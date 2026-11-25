@@ -658,6 +658,244 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "KO": "입력하신 비밀번호가 올바르지 않습니다.\n비밀번호를 다시 확인해 주세요.",
         "EN": "The password you entered is incorrect.\nPlease check and try again.",
     },
+
+    # 압축 진행 및 상태 상세 (app / worker / engines)
+    "status_compressing_fmt": {
+        "KO": "[{fmt}] 압축 중: {name}...",
+        "EN": "[{fmt}] Compressing: {name}...",
+    },
+    "status_compress_prog_simple": {
+        "KO": "압축 중: {file} ({percent:.0f}%) [{elapsed:.1f}s]",
+        "EN": "Compressing: {file} ({percent:.0f}%) [{elapsed:.1f}s]",
+    },
+    "status_compress_prog_detail": {
+        "KO": "압축 중: {file} ({proc} / {tot}) - {percent:.1f}% [{elapsed:.1f}s]",
+        "EN": "Compressing: {file} ({proc} / {tot}) - {percent:.1f}% [{elapsed:.1f}s]",
+    },
+    "status_removed_item": {
+        "KO": "제거됨: {name}",
+        "EN": "Removed: {name}",
+    },
+    "status_pwd_protected_hint": {
+        "KO": "🔒 '{name}' 암호로 보호됨. 상단 암호 입력란에 비밀번호를 입력해 주세요.",
+        "EN": "🔒 '{name}' is password protected. Enter the password above.",
+    },
+    "status_context_enabling": {
+        "KO": "⏳ 탐색기 마우스 우클릭 메뉴를 활성화하는 중...",
+        "EN": "⏳ Enabling Explorer context menu...",
+    },
+    "status_context_disabling": {
+        "KO": "⏳ 탐색기 마우스 우클릭 메뉴를 비활성화하는 중...",
+        "EN": "⏳ Disabling Explorer context menu...",
+    },
+    "status_context_on": {
+        "KO": "✅ 탐색기 마우스 우클릭 메뉴가 활성화되었습니다.",
+        "EN": "✅ Explorer context menu enabled.",
+    },
+    "status_context_off": {
+        "KO": "탐색기 마우스 우클릭 메뉴가 비활성화되었습니다.",
+        "EN": "Explorer context menu disabled.",
+    },
+    "status_context_on_fail": {
+        "KO": "❌ 마우스 우클릭 메뉴 활성화 실패",
+        "EN": "❌ Failed to enable context menu",
+    },
+    "status_context_off_fail": {
+        "KO": "❌ 마우스 우클릭 메뉴 비활성화 실패",
+        "EN": "❌ Failed to disable context menu",
+    },
+    "status_icon_enabling": {
+        "KO": "⏳ 압축 파일 아이콘을 Windows 탐색기에 연동하는 중...",
+        "EN": "⏳ Integrating archive icons with Explorer...",
+    },
+    "status_icon_disabling": {
+        "KO": "⏳ 압축 파일 아이콘 연동을 해제하는 중...",
+        "EN": "⏳ Removing archive icon associations...",
+    },
+    "status_icon_on_fail": {
+        "KO": "❌ 압축 파일 아이콘 연동 실패",
+        "EN": "❌ Failed to register archive icons",
+    },
+    "status_icon_off_fail": {
+        "KO": "❌ 압축 파일 아이콘 해제 실패",
+        "EN": "❌ Failed to unregister archive icons",
+    },
+    "status_worker_done": {
+        "KO": "완료",
+        "EN": "Done",
+    },
+    "status_compress_zip": {
+        "KO": "ZIP 압축 중...",
+        "EN": "Compressing ZIP...",
+    },
+    "status_compress_7z": {
+        "KO": "7z 압축 중...",
+        "EN": "Compressing 7z...",
+    },
+    "status_compress_tar": {
+        "KO": "TAR 아카이빙 중...",
+        "EN": "Archiving TAR...",
+    },
+    "status_compress_tar_step1": {
+        "KO": "1/2단계: TAR 아카이빙 중...",
+        "EN": "Step 1/2: Archiving TAR...",
+    },
+    "status_compress_tar_step2": {
+        "KO": "2/2단계: {fmt} 네이티브 압축 중...",
+        "EN": "Step 2/2: Compressing {fmt}...",
+    },
+    "status_compress_lz4_step1": {
+        "KO": "1/2단계: 초고속 TAR 패키징 중...",
+        "EN": "Step 1/2: Fast TAR packaging...",
+    },
+    "status_compress_lz4_step2": {
+        "KO": "2/2단계: LZ4 초고속 압축 중...",
+        "EN": "Step 2/2: Fast LZ4 compression...",
+    },
+    "status_extract_lz4_step1": {
+        "KO": "1/2단계: LZ4 초고속 해제 중...",
+        "EN": "Step 1/2: Fast LZ4 decompression...",
+    },
+    "status_extract_stream_step1": {
+        "KO": "1/2단계: 외부 압축 스트림 해제 중...",
+        "EN": "Step 1/2: Decompressing outer stream...",
+    },
+    "status_extract_native": {
+        "KO": "네이티브 압축 해제 중...",
+        "EN": "Extracting archive...",
+    },
+    "status_extract_alz": {
+        "KO": "ALZ 아카이브 해제 중...",
+        "EN": "Extracting ALZ archive...",
+    },
+    "status_iso_writing": {
+        "KO": "ISO 이미지 디스크 기록 중...",
+        "EN": "Writing ISO image to disk...",
+    },
+
+    # 우클릭 즉시 작업 진행창 (instant_ops)
+    "instant_preparing": {
+        "KO": "준비 중...",
+        "EN": "Preparing...",
+    },
+    "instant_cancel": {
+        "KO": "취소",
+        "EN": "Cancel",
+    },
+    "instant_cancelling": {
+        "KO": "취소 중...",
+        "EN": "Cancelling...",
+    },
+    "instant_cancelling_msg": {
+        "KO": "작업을 취소하고 있습니다...",
+        "EN": "Cancelling operation...",
+    },
+    "instant_done": {
+        "KO": "✨ 완료되었습니다!",
+        "EN": "✨ Completed!",
+    },
+    "instant_title_compress": {
+        "KO": "⚡ zipper9 - 압축 진행 중",
+        "EN": "⚡ zipper9 - Compressing",
+    },
+    "instant_title_extract": {
+        "KO": "⚡ zipper9 - 압축 해제 중",
+        "EN": "⚡ zipper9 - Extracting",
+    },
+    "instant_err_target_not_found": {
+        "KO": "대상을 찾을 수 없습니다:\n{path}",
+        "EN": "Target not found:\n{path}",
+    },
+    "instant_err_archive_not_found": {
+        "KO": "압축 파일을 찾을 수 없습니다:\n{path}",
+        "EN": "Archive file not found:\n{path}",
+    },
+    "instant_err_compress_title": {
+        "KO": "압축 오류",
+        "EN": "Compression Error",
+    },
+    "instant_err_extract_title": {
+        "KO": "해제 오류",
+        "EN": "Extraction Error",
+    },
+
+    # 백엔드 워커 및 엔진 예외 메시지
+    "err_cancelled": {
+        "KO": "작업이 사용자에 의해 취소되었습니다.",
+        "EN": "Operation cancelled by user.",
+    },
+    "err_worker_busy": {
+        "KO": "이미 다른 압축/해제 작업이 진행 중입니다.",
+        "EN": "Another compression/extraction task is already running.",
+    },
+    "err_missing_7z": {
+        "KO": "7-Zip 네이티브 엔진을 찾을 수 없습니다.",
+        "EN": "7-Zip native engine not found.",
+    },
+    "err_missing_lz4": {
+        "KO": "LZ4 네이티브 엔진을 찾을 수 없습니다.",
+        "EN": "LZ4 native engine not found.",
+    },
+    "err_missing_unalz": {
+        "KO": "unalz 엔진을 찾을 수 없습니다. tools/unalz/unalz.exe 파일이 필요합니다.",
+        "EN": "unalz engine not found. tools/unalz/unalz binary is required.",
+    },
+    "err_missing_pycdlib": {
+        "KO": "ISO 이미지 생성 라이브러리(pycdlib)를 불러올 수 없습니다.",
+        "EN": "Cannot load ISO image library (pycdlib).",
+    },
+    "err_archive_not_found": {
+        "KO": "아카이브 파일을 찾을 수 없습니다: {path}",
+        "EN": "Archive file not found: {path}",
+    },
+    "err_tar_create_failed": {
+        "KO": "TAR 생성 실패:\n{detail}",
+        "EN": "TAR creation failed:\n{detail}",
+    },
+    "err_lz4_compress_failed": {
+        "KO": "LZ4 압축 실패:\n{detail}",
+        "EN": "LZ4 compression failed:\n{detail}",
+    },
+    "err_lz4_extract_failed": {
+        "KO": "LZ4 해제 실패:\n{detail}",
+        "EN": "LZ4 extraction failed:\n{detail}",
+    },
+    "err_stream_extract_failed": {
+        "KO": "1단계 스트림 해제 실패:\n{detail}",
+        "EN": "Step 1 stream extraction failed:\n{detail}",
+    },
+    "err_subprocess_generic": {
+        "KO": "작업 중 오류가 발생했습니다.",
+        "EN": "An error occurred during the operation.",
+    },
+    "err_subprocess_code": {
+        "KO": "작업 실패 (코드 {code}):\n{detail}",
+        "EN": "Operation failed (exit code {code}):\n{detail}",
+    },
+    "err_pwd_required": {
+        "KO": "비밀번호가 일치하지 않거나 암호가 필요합니다.",
+        "EN": "Incorrect password or password required.",
+    },
+    "err_alz_failed": {
+        "KO": "ALZ 압축 해제 오류: {detail}",
+        "EN": "ALZ extraction error: {detail}",
+    },
+    "err_alz_code": {
+        "KO": "ALZ 압축 해제 실패 (종료 코드 {code})",
+        "EN": "ALZ extraction failed (exit code {code})",
+    },
+    "err_open_archive_raw": {
+        "KO": "아카이브를 열 수 없습니다: {detail}",
+        "EN": "Cannot open archive: {detail}",
+    },
+    "err_lister_no_unalz": {
+        "KO": "unalz 엔진이 없습니다.",
+        "EN": "unalz engine not found.",
+    },
+    "err_lister_no_lz4": {
+        "KO": "lz4 엔진이 없습니다.",
+        "EN": "lz4 engine not found.",
+    },
 }
 
 
