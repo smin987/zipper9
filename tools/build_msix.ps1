@@ -4,7 +4,11 @@ $signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.19041.0\x64\signtoo
 $shellDir = Join-Path $PSScriptRoot "modern_shell"
 $msixPath = Join-Path $PSScriptRoot "zipper9_shell.msix"
 $pfxPath = Join-Path $PSScriptRoot "zipper9_cert.pfx"
-$pfxPass = "zipper9pass"
+$pfxPass = $env:ZIPPER9_PFX_PASS
+if (-not $pfxPass) {
+    Write-Error "ZIPPER9_PFX_PASS environment variable is required to sign MSIX binaries."
+    exit 1
+}
 
 # 0. dllhost 종료 및 기존 패키지 언인스톨
 Stop-Process -Name dllhost -Force -ErrorAction SilentlyContinue

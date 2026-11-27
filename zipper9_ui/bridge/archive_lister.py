@@ -1,9 +1,10 @@
-"""아카이브 내부 파일 목록 조회 모듈 (7z -slt, TAR.LZ4 스트리밍, ALZ/unalz)."""
+"""아카이브 내부 파일 목록 조회 모듈 (7z -slt, TAR/TAR.LZ4 스트리밍, ALZ/unalz)."""
 
 import os
 import re
 import subprocess
 import tarfile
+import threading
 from typing import List, Optional
 
 from zipper9_ui.bridge.binaries import (
@@ -17,15 +18,19 @@ from zipper9_ui.bridge.binaries import (
 from zipper9_ui.bridge.i18n import t
 
 
+COMPOUND_TAR_EXTS = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
+
+
 def list_alz_entries(archive_path: str, password: Optional[str] = None) -> List[dict]:
     """unalz를 사용한 ALZ/분할ALZ 내부 파일 목록 조회."""
     if not UNALZ_PATH:
         return [{"name": t("err_lister_no_unalz"), "uncompressed_size": 0, "compressed_size": 0, "is_dir": False}]
 
+    abs_archive = os.path.abspath(archive_path)
     cmd = [UNALZ_PATH, "-l"]
     if password:
         cmd.extend(["-pwd", password])
-    cmd.append(archive_path)
+    cmd.append(abs_archive)
 
     res = subprocess.run(
         cmd,
@@ -43,6 +48,7 @@ def list_alz_entries(archive_path: str, password: Optional[str] = None) -> List[
     results = []
     lines = text_out.splitlines()
     in_table = False
+    unparsed_rows = 0
 
     for line in lines:
         line_strip = line.strip()
@@ -67,17 +73,42 @@ def list_alz_entries(archive_path: str, password: Optional[str] = None) -> List[
                 "compressed_size": int(comp_s),
                 "is_dir": is_d,
                 "is_encrypted": is_enc,
+                "is_link": False,
+                "is_hardlink": False,
+                "link_target": "",
             })
+        else:
+            unparsed_rows += 1
+
+    if res.returncode != 0 or (unparsed_rows > 0 and not results):
+        raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
     return results
+
+
+def _tar_member_to_entry(member: tarfile.TarInfo) -> dict:
+    """tarfile.TarInfo 객체를 링크 메타 포함 표준 엔트리 딕셔너리로 변환합니다."""
+    is_sym = member.issym()
+    is_hard = member.islnk()
+    return {
+        "name": member.name,
+        "uncompressed_size": member.size,
+        "compressed_size": member.size,
+        "is_dir": member.isdir(),
+        "is_encrypted": False,
+        "is_link": is_sym,
+        "is_hardlink": is_hard,
+        "link_target": member.linkname if (is_sym or is_hard) else "",
+    }
 
 
 def _is_valid_lz4_stream(archive_path: str) -> bool:
     """단일 .lz4 파일이 실제 유효한 LZ4 압축 스트림인지 `lz4 -t`로 검증합니다."""
     if not LZ4_PATH:
         return False
+    abs_archive = os.path.abspath(archive_path)
     try:
         res = subprocess.run(
-            [LZ4_PATH, "-t", archive_path],
+            [LZ4_PATH, "-t", "--", abs_archive],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=SUBPROCESS_FLAGS,
@@ -93,8 +124,9 @@ def _list_tar_lz4_streaming(archive_path: str) -> Optional[List[dict]]:
     if not LZ4_PATH:
         return [{"name": t("err_lister_no_lz4"), "uncompressed_size": 0, "compressed_size": 0, "is_dir": False}]
 
+    abs_archive = os.path.abspath(archive_path)
     proc = subprocess.Popen(
-        [LZ4_PATH, "-dc", archive_path],
+        [LZ4_PATH, "-dc", "--", abs_archive],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         creationflags=SUBPROCESS_FLAGS,
@@ -105,13 +137,7 @@ def _list_tar_lz4_streaming(archive_path: str) -> Optional[List[dict]]:
         assert proc.stdout is not None
         with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
             for member in tf:
-                results.append({
-                    "name": member.name,
-                    "uncompressed_size": member.size,
-                    "compressed_size": member.size,
-                    "is_dir": member.isdir(),
-                    "is_encrypted": False,
-                })
+                results.append(_tar_member_to_entry(member))
         proc.wait()
         if proc.returncode == 0:
             return results
@@ -124,18 +150,21 @@ def _list_tar_lz4_streaming(archive_path: str) -> Optional[List[dict]]:
             pass
         # 단일 .lz4 (non-tar) 파일인 경우 실제 LZ4 스트림 유효성(lz4 -t) 통과 시에만 단건 반환
         if (
-            archive_path.lower().endswith(".lz4")
-            and not archive_path.lower().endswith(".tar.lz4")
-            and _is_valid_lz4_stream(archive_path)
+            abs_archive.lower().endswith(".lz4")
+            and not abs_archive.lower().endswith(".tar.lz4")
+            and _is_valid_lz4_stream(abs_archive)
         ):
-            base_name = os.path.basename(archive_path)[:-4] or os.path.basename(archive_path)
-            sz = os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0
+            base_name = os.path.basename(abs_archive)[:-4] or os.path.basename(abs_archive)
+            sz = os.path.getsize(abs_archive) if os.path.isfile(abs_archive) else 0
             return [{
                 "name": base_name,
                 "uncompressed_size": sz,
                 "compressed_size": sz,
                 "is_dir": False,
                 "is_encrypted": False,
+                "is_link": False,
+                "is_hardlink": False,
+                "link_target": "",
             }]
         raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
     finally:
@@ -146,34 +175,130 @@ def _list_tar_lz4_streaming(archive_path: str) -> Optional[List[dict]]:
             pass
 
 
+def _list_compound_tar_streaming(archive_path: str, password: Optional[str] = None) -> List[dict]:
+    """복합 TAR(.tar.gz, .tar.xz, .tar.bz2 등) 내부 TAR 엔트리를 7z stdout 파이프로 직접 스트리밍 조회합니다."""
+    if not SEVEN_ZIP_PATH:
+        raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
+
+    abs_archive = os.path.abspath(archive_path)
+    cmd = [SEVEN_ZIP_PATH, "e", "-so", "-y"]
+    if password:
+        cmd.append(f"-p{password}")
+    else:
+        cmd.append("-p-")
+    cmd.extend(["--", abs_archive])
+
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=SUBPROCESS_FLAGS,
+        startupinfo=STARTUP_INFO,
+    )
+    err_chunks: List[bytes] = []
+
+    def _drain_stderr():
+        assert proc.stderr is not None
+        try:
+            err_chunks.append(proc.stderr.read())
+        except Exception:
+            pass
+
+    t_err = threading.Thread(target=_drain_stderr, daemon=True)
+    t_err.start()
+
+    results: List[dict] = []
+    tar_error: Optional[Exception] = None
+    try:
+        assert proc.stdout is not None
+        with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
+            for member in tf:
+                results.append(_tar_member_to_entry(member))
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        tar_error = exc
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    finally:
+        try:
+            if proc.stdout:
+                proc.stdout.close()
+        except Exception:
+            pass
+        proc.wait()
+        t_err.join(timeout=1.0)
+        try:
+            if proc.stderr:
+                proc.stderr.close()
+        except Exception:
+            pass
+
+    err_out = safe_decode_output(b"".join(err_chunks))
+    combined_err = err_out.lower()
+    if proc.returncode != 0:
+        if (
+            "wrong password" in combined_err
+            or "cannot open encrypted" in combined_err
+            or "headers error" in combined_err
+            or "encrypted" in combined_err
+        ):
+            raise PermissionError(f"PASSWORD_REQUIRED: {t('err_pwd_required')}")
+        if (
+            "cannot open the file as archive" in combined_err
+            or "can not open the file as archive" in combined_err
+        ):
+            raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
+        raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
+
+    if tar_error is not None:
+        raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
+    return results
+
+
 def _append_7z_entry(results: List[dict], current: dict, archive_path: str) -> None:
-    """파싱된 7z -slt 엔트리 딕셔너리를 표준 목록 항목으로 변환하여 추가합니다."""
+    """파싱된 7z -slt 엔트리 딕셔너리를 링크 메타 포함 표준 목록 항목으로 변환하여 추가합니다."""
     if "Path" not in current or current["Path"] == archive_path:
         return
     size_str = current.get("Size", "")
     packed_str = current.get("Packed Size", "")
     sz = int(size_str) if size_str.isdigit() else 0
     csz = int(packed_str) if packed_str.isdigit() else sz
+
+    sym_target = current.get("Symbolic Link", "").strip()
+    hard_target = current.get("Hard Link", "").strip()
+    attrs = current.get("Attributes", "")
+    mode = current.get("Mode", "")
+    is_sym = bool(sym_target or mode.lower().startswith("l") or "L" in attrs)
+    is_hard = bool(hard_target and not is_sym)
+
     results.append({
         "name": current["Path"],
         "uncompressed_size": sz,
         "compressed_size": csz,
         "is_dir": current.get("Folder", "-") == "+",
         "is_encrypted": current.get("Encrypted", "-") == "+",
+        "is_link": is_sym,
+        "is_hardlink": is_hard,
+        "link_target": sym_target or hard_target,
     })
 
 
 def list_archive_entries(archive_path: str, password: Optional[str] = None) -> List[dict]:
-    """아카이브 내부 파일 목록 조회 (100% 네이티브 엔진, 암호화 아카이브 지원)."""
-    lower = archive_path.lower()
+    """아카이브 내부 파일 목록 조회 (100% 네이티브 엔진, 암호화 아카이브 및 복합 TAR 지원)."""
+    abs_archive = os.path.abspath(archive_path)
+    lower = abs_archive.lower()
 
     if lower.endswith(".alz"):
-        return list_alz_entries(archive_path, password=password)
+        return list_alz_entries(abs_archive, password=password)
 
     if lower.endswith(".tar.lz4") or lower.endswith(".lz4"):
-        stream_res = _list_tar_lz4_streaming(archive_path)
+        stream_res = _list_tar_lz4_streaming(abs_archive)
         if stream_res is not None:
             return stream_res
+
+    if any(lower.endswith(ext) for ext in COMPOUND_TAR_EXTS):
+        return _list_compound_tar_streaming(abs_archive, password=password)
 
     if SEVEN_ZIP_PATH:
         cmd = [SEVEN_ZIP_PATH, "l", "-slt", "-sccUTF-8"]
@@ -181,7 +306,7 @@ def list_archive_entries(archive_path: str, password: Optional[str] = None) -> L
             cmd.append(f"-p{password}")
         else:
             cmd.append("-p-")
-        cmd.append(archive_path)
+        cmd.extend(["--", abs_archive])
 
         res = subprocess.run(
             cmd,
@@ -222,7 +347,7 @@ def list_archive_entries(archive_path: str, password: Optional[str] = None) -> L
                 continue
 
             if not line_strip:
-                _append_7z_entry(results, current, archive_path)
+                _append_7z_entry(results, current, abs_archive)
                 current = {}
                 continue
             if "=" in line_strip:
@@ -230,7 +355,7 @@ def list_archive_entries(archive_path: str, password: Optional[str] = None) -> L
                 current[k.strip()] = v.strip()
 
         if in_entries:
-            _append_7z_entry(results, current, archive_path)
+            _append_7z_entry(results, current, abs_archive)
 
         return results
 

@@ -19,7 +19,12 @@ $peopleStore.Add($cert)
 $peopleStore.Close()
 
 # 4. PFX 및 CER 파일 내보내기
-$pwd = ConvertTo-SecureString -String "zipper9pass" -Force -AsPlainText
+$pfxPass = $env:ZIPPER9_PFX_PASS
+if (-not $pfxPass) {
+    Write-Error "ZIPPER9_PFX_PASS environment variable is required to export PFX."
+    exit 1
+}
+$pwd = ConvertTo-SecureString -String $pfxPass -Force -AsPlainText
 $pfxPath = Join-Path $PSScriptRoot "zipper9_cert.pfx"
 $cerPath = Join-Path $PSScriptRoot "zipper9_cert.cer"
 

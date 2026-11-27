@@ -250,18 +250,26 @@ def register_context_menu(custom_exe_path: Optional[str] = None) -> bool:
     dist_exe = os.path.join(base_dir, "dist", "zipper9.exe")
 
     # zipper9 실행 파일 경로 HKCU\Software\zipper9\ExePath 저장 (모던 셸 익스텐션 DLL용)
+    # 단, python.exe 단독 등록 시 --compress-instant <file>에 main.py가 빠져 실패하므로 실제 EXE일 때만 기록
     if winreg:
         try:
+            exe_target: Optional[str] = None
             if custom_exe_path:
                 exe_target = custom_exe_path
             elif getattr(sys, "frozen", False):
                 exe_target = sys.executable
             elif os.path.isfile(dist_exe):
                 exe_target = dist_exe
+
+            if exe_target:
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\zipper9") as z_key:
+                    winreg.SetValueEx(z_key, "ExePath", 0, winreg.REG_SZ, os.path.abspath(exe_target))
             else:
-                exe_target = sys.executable
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\zipper9") as z_key:
-                winreg.SetValueEx(z_key, "ExePath", 0, winreg.REG_SZ, os.path.abspath(exe_target))
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\zipper9", 0, winreg.KEY_SET_VALUE) as z_key:
+                        winreg.DeleteValue(z_key, "ExePath")
+                except FileNotFoundError:
+                    pass
         except Exception:
             pass
 

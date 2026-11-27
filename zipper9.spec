@@ -8,10 +8,15 @@ block_cipher = None
 # CustomTkinter 데이터 파일 수집
 datas = collect_data_files('customtkinter')
 
-# tools 및 assets 번들링 (7z, lz4, zstd, 아이콘 리소스 등 완전 독립 실행 지원)
-tools_dir = os.path.abspath('tools')
-if os.path.exists(tools_dir):
-    datas.append((tools_dir, 'tools'))
+# 런타임 필수 바이너리 및 서명된 MSIX 패키지 선별 번들링 (인증서 개인키 .pfx 및 빌드 스크립트 제외)
+for _sub in ('7z', 'lz4', 'zstd', 'unalz'):
+    _sub_dir = os.path.abspath(os.path.join('tools', _sub))
+    if os.path.exists(_sub_dir):
+        datas.append((_sub_dir, os.path.join('tools', _sub)))
+
+_msix_path = os.path.abspath(os.path.join('tools', 'zipper9_shell.msix'))
+if os.path.isfile(_msix_path):
+    datas.append((_msix_path, 'tools'))
 
 assets_dir = os.path.abspath('assets')
 if os.path.exists(assets_dir):

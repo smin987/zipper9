@@ -238,6 +238,7 @@ class CompressionWorker:
             else:
                 raise FileNotFoundError(t("err_archive_not_found", path=archive_path))
 
+        target_path = os.path.abspath(target_path)
         lower = target_path.lower()
 
         # 2. LZ4 / TAR.LZ4 전용 네이티브 무결성 검사 (lz4 -t)
@@ -245,7 +246,7 @@ class CompressionWorker:
             lz4_bin = LZ4_PATH or find_lz4_binary()
             if lz4_bin:
                 res = subprocess.run(
-                    [lz4_bin, "-t", target_path],
+                    [lz4_bin, "-t", "--", target_path],
                     capture_output=True,
                     text=True,
                     errors="replace",
@@ -261,9 +262,12 @@ class CompressionWorker:
         # 3. 7-Zip 네이티브 검증 (ZIP, 7z, TAR, GZ, XZ, BZ2 및 분할 아카이브)
         seven_zip = SEVEN_ZIP_PATH or find_7z_binary()
         if seven_zip:
-            cmd = [seven_zip, "t", target_path, "-y"]
+            cmd = [seven_zip, "t", "-y"]
             if password:
                 cmd.append(f"-p{password}")
+            else:
+                cmd.append("-p-")
+            cmd.extend(["--", target_path])
             res = subprocess.run(
                 cmd,
                 capture_output=True,
@@ -679,7 +683,7 @@ class CompressionWorker:
                     "elapsed": time.time() - start_time,
                 })
 
-            cmd_lz4 = [LZ4_PATH, "-1", "-f", temp_tar, abs_output_path]
+            cmd_lz4 = [LZ4_PATH, "-1", "-f", "--", temp_tar, abs_output_path]
             res_lz4 = subprocess.run(
                 cmd_lz4,
                 capture_output=True,
@@ -747,7 +751,7 @@ class CompressionWorker:
                     "elapsed": time.time() - start_time,
                 })
 
-            cmd_lz4 = [LZ4_PATH, "-d", "-f", archive_path, temp_tar]
+            cmd_lz4 = [LZ4_PATH, "-d", "-f", "--", os.path.abspath(archive_path), temp_tar]
             returncode, _, err_msg = stream_subprocess_lines(
                 cmd=cmd_lz4,
                 is_cancelled=lambda: self._cancelled,
@@ -803,7 +807,7 @@ class CompressionWorker:
                 cmd_decompress.append(f"-p{password}")
             else:
                 cmd_decompress.append("-p-")
-            cmd_decompress.append(archive_path)
+            cmd_decompress.extend(["--", os.path.abspath(archive_path)])
 
             returncode, err_msg = run_cancellable_to_file(
                 cmd=cmd_decompress,
@@ -865,8 +869,9 @@ class CompressionWorker:
             cmd.append("-p-")
 
         cmd.extend([
-            f"-o{output_dir}",
-            archive_path,
+            f"-o{os.path.abspath(output_dir)}",
+            "--",
+            os.path.abspath(archive_path),
         ])
 
         self._execute_with_progress(cmd, on_progress, start_time, default_title=t("status_extract_native"))

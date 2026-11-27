@@ -1,5 +1,5 @@
-# zipper9 Python Dependencies
-customtkinter>=5.2.0
-windnd>=1.0.7
-darkdetect>=0.8.0
-pycdlib>=1.22.0
+# zipper9 Python Dependencies (pinned for supply-chain reproducibility)
+customtkinter==6.0.0
+windnd==1.0.7
+darkdetect==0.8.0
+pycdlib==1.22.0
