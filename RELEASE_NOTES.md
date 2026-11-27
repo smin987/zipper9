@@ -97,12 +97,26 @@ Ultra-lightweight, blazing-fast multi-format archiver with modern Fluent UI, ful
 
 ## 🛡️ Fixes & Improvements
 
+- **Zip-Slip & Path Traversal Security Defense**:
+  - Added pre-extraction boundary validation (`archive_utils.py`) blocking `../`, absolute paths, and drive-letter escapes across ZIP, 7z, `.tar.lz4`, and compound TAR (`.tar.gz`, `.tar.xz`, `.tar.bz2`) archives while safely allowing standard `.` / `./` root entries.
+- **Data-Safe Extraction Rollback (`preexisting_top_names`)**:
+  - Removed blind fallback directory wipes during failed/cancelled GUI and right-click instant extractions, guaranteeing preexisting user files in shared folders (e.g., Desktop) are never deleted.
+- **Streaming `.tar.lz4` Inspection & Corrupt `.lz4` Rejection**:
+  - Replaced temporary-file `.tar.lz4` listing with direct `lz4 -dc` pipe streaming into Python `tarfile` and added `lz4 -t` stream verification to reject corrupted `.lz4` files cleanly.
+- **Strict Format Option Enforcement & Clean Overwrite Compression**:
+  - Prevents accidental plaintext/unsplit compression when unsupported password or split options are set on TAR/LZ4/ISO formats (aborting cleanly before changing status) and removes prior archive/split volumes beforehand to stop `7z a` append merging.
+- **Thread-Safe Atomic Settings Persistence**:
+  - Serialized `settings.json` I/O with a module lock, `tempfile.mkstemp`, and `os.replace` to eliminate concurrent `[WinError 32]` save failures.
+- **Responsive Async Archive Loading, Busy Lock & Cancel Control**:
+  - Moved archive inspection to background threads with a thread-safe UI queue, added execution button locking with a live **Cancel** button during active jobs, and cleaned up pending `after()` timers on window destruction.
+- **Cross-Platform & CI/Release Hardening**:
+  - Added Linux/macOS XDG config paths (`~/.config/zipper9`), OS-native folder opening (`xdg-open`, `open`), CLI folder argument fix (`selected_sources`), eliminated duplicate PowerShell calls in context-menu sync, and expanded CI tests & macOS/Debian release packaging guards.
 - **100% Automatic Rollback & Cleanup of Incomplete Files on Cancellation**:
   - Purges partial files of any size upon cancel/close, including Windows lock retry defense and automatic cleanup of empty directories (`rmdir`).
 - **Pre-Validation & Safe UX for Non-Standard / Corrupted Archives (Wii/GameCube ROMs, etc.)**:
   - Displays a clean alert (*"Unsupported archive format"*) without crashing or switching views when non-standard disc images are dropped.
 - **Full Localization for English (EN) Mode Dashboard & File Previews**.
-- **Blocking Prevention & 9.7s High-Speed Unit Test Execution**.
+- **Blocking Prevention & High-Speed Expanded Unit Test Suite (69 tests passing)**.
 - **Automatic 0-Byte Phantom File Cleanup on Password / CRC Errors**.
 - **Automatic Context Menu ExePath Auto-Sync**.
 - **Enhanced Archive File List Readability (Cascadia Mono 11pt)**.
@@ -220,10 +234,24 @@ If zipper9 brings value to your daily workflow, please consider sponsoring the d
 
 ## 🛡️ 안정성 및 품질 개선
 
+- **Zip-Slip 및 경로 탈출 보안 방어 전면 적용**:
+  - 공용 경로 검증 모듈(`archive_utils.py`)을 통해 ZIP, 7z, `.tar.lz4` 및 복합 TAR(`.tar.gz`, `.tar.xz`, `.tar.bz2`) 해제 전 `../`·절대경로·드라이브 문자 탈출 엔트리를 사전 차단합니다. (표준 `.` / `./` 루트 마커는 안전하게 허용)
+- **롤백 클린업 시 기존 사용자 파일 완벽 보호 (`preexisting_top_names`)**:
+  - GUI 및 우클릭 즉시 압축해제 취소·오류 시 기존 파일 목록이 불명확한 폴더(예: 바탕화면)를 통째로 지우는 fallback을 제거하여 기존 문서가 절대 삭제되지 않도록 보호합니다.
+- **`.tar.lz4` 파이프 스트리밍 목록 조회 및 손상된 `.lz4` 오판 차단**:
+  - 임시 `.tar` 디스크 추출 없이 `lz4 -dc` stdout을 `tarfile`로 직접 스트리밍하며, `lz4 -t` 무결성 검사를 추가해 손상된 `.lz4` 파일이 정상 파일 목록으로 오판되지 않도록 수정했습니다.
+- **포맷별 암호/분할 옵션 검증 및 덮어쓰기 병합(append) 방지**:
+  - TAR/LZ4/ISO 등 미지원 포맷에 암호·분할 옵션이 지정된 경우 안내창 표시 후 상태바 변경 전에 안전 중단하며, 동일 경로 재압축 시 기존 아카이브 및 분할 볼륨을 사전 삭제해 `7z a` 병합을 방지합니다.
+- **스레드 안전 원자적 설정 저장 (`settings.py`)**:
+  - 전역 스레드 락(`threading.Lock`), 고유 임시 파일(`tempfile.mkstemp`), `os.replace` 원자적 교체를 적용해 백그라운드 작업과 동시 저장 시 발생하던 `[WinError 32]` 충돌을 해소했습니다.
+- **비동기 아카이브 목록 조회, 작업 중 버튼 잠금 및 실시간 중단 버튼 지원**:
+  - 대용량 아카이브 목록 조회를 백그라운드 스레드 + 스레드 안전 UI 큐(`queue.SimpleQueue`)로 분리해 UI 멈춤을 방지하고, 작업 중 실행 버튼 잠금과 하단 **⏹ 중단(Cancel)** 버튼 및 종료 시 `after()` 타이머 정리를 추가했습니다.
+- **크로스플랫폼 호환 및 CI/릴리즈 빌드 보강**:
+  - Linux/macOS XDG 설정 경로(`~/.config/zipper9`), OS별 폴더 열기(`xdg-open`, `open`), CLI 폴더 인자 버그(`selected_sources`) 수정, 컨텍스트 메뉴 중복 PowerShell 호출 제거, 멀티 OS 단위 테스트 확장 및 Debian/macOS 패키징 스크립트를 보강했습니다.
 - **압축 해제 중단/취소 시 불완전 파일 및 잔여 폴더 100% 자동 롤백 클린업**.
 - **비표준/콘솔 롬(Wii/GameCube FST 등) 및 손상된 아카이브 사전 유효성 검증 및 방어 UX 탑재**.
 - **영문 모드(EN) 압축 해제 대시보드 및 파일 목록 완전 다국어화**.
-- **단위 테스트 무한 대기(블로킹) 방어 및 9.7초 초고속 통과**.
+- **단위 테스트 무한 대기(블로킹) 방어 및 확장 회귀 테스트(69건) 전체 통과**.
 - **암호 불일치/CRC 오류 시 0-Byte 유령 파일 자동 롤백 및 청소**.
 - **우클릭 메뉴 실행 경로 자동 동기화 (Auto-Sync) 기능 탑재**.
 - **아카이브 파일 목록 가독성 개선 (Cascadia Mono 11pt 최적화)**.
