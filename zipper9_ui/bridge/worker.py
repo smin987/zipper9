@@ -11,6 +11,7 @@
 """
 
 import os
+import shutil
 import subprocess
 import tarfile
 import threading
@@ -22,7 +23,10 @@ from zipper9_ui.bridge.archive_lister import (
     list_alz_entries as _list_alz_entries,
     list_archive_entries,
 )
-from zipper9_ui.bridge.archive_utils import validate_archive_entries_safe
+from zipper9_ui.bridge.archive_utils import (
+    is_safe_archive_member,
+    validate_archive_entries_safe,
+)
 from zipper9_ui.bridge.binaries import (
     LZ4_PATH,
     SEVEN_ZIP_PATH,
@@ -315,16 +319,18 @@ class CompressionWorker:
         # (.tar.lz4 / .lz4 / 복합 TAR은 temp_tar 생성 직후 1회만 압축 해제와 검사를 함께 수행)
         is_lz4_family = lower_name.endswith(".lz4") or lower_name.endswith(".tar.lz4")
         is_compound_tar = any(lower_name.endswith(ext) for ext in compound_tar_exts)
-        if not is_lz4_family and not is_compound_tar:
-            entries = None
-            try:
-                entries = list_archive_entries(archive_path, password=password)
-            except Exception:
-                entries = None
-            if entries:
-                validate_archive_entries_safe(entries, output_dir)
 
         try:
+            if not is_lz4_family and not is_compound_tar:
+                entries = None
+                try:
+                    entries = list_archive_entries(archive_path, password=password)
+                except PermissionError:
+                    # 헤더 암호화된 정상 아카이브만 목록 사전 검사를 건너뛰고 해제 단계 비밀번호 분기로 위임
+                    entries = None
+                if entries:
+                    validate_archive_entries_safe(entries, output_dir)
+
             if lower_name.endswith(".alz"):
                 self._extract_alz_native(archive_path, output_dir, on_progress, start_time, password=password)
             elif lower_name.endswith(".tar.lz4") or lower_name.endswith(".lz4"):
@@ -750,14 +756,32 @@ class CompressionWorker:
             if returncode != 0:
                 raise RuntimeError(t("err_lz4_extract_failed", detail=err_msg))
 
-            self._validate_and_extract_temp_tar(
-                temp_tar,
-                output_dir,
-                on_progress,
-                start_time,
-                password=password,
-                require_tar=archive_path.lower().endswith(".tar.lz4"),
-            )
+            if archive_path.lower().endswith(".tar.lz4") or tarfile.is_tarfile(temp_tar):
+                self._validate_and_extract_temp_tar(
+                    temp_tar,
+                    output_dir,
+                    on_progress,
+                    start_time,
+                    password=password,
+                    require_tar=archive_path.lower().endswith(".tar.lz4"),
+                )
+            else:
+                # 단일(비-TAR) .lz4 파일은 .lz4 확장자를 제거한 원본 파일명으로 output_dir에 직접 배치
+                base_name = os.path.basename(archive_path)
+                out_name = base_name[:-4] if base_name.lower().endswith(".lz4") and len(base_name) > 4 else f"{base_name}.out"
+                if not is_safe_archive_member(output_dir, out_name):
+                    raise ValueError(f"UNSAFE_ARCHIVE_PATH: 허용되지 않는 아카이브 경로가 감지되었습니다: {out_name}")
+                os.makedirs(output_dir, exist_ok=True)
+                dest_path = os.path.join(output_dir, out_name)
+                shutil.copyfile(temp_tar, dest_path)
+                if on_progress:
+                    on_progress({
+                        "file": out_name,
+                        "processed": 100,
+                        "total": 100,
+                        "percentage": 100.0,
+                        "elapsed": time.time() - start_time,
+                    })
 
     # --- 6. 복합 TAR 아카이브 (.tar.gz, .tar.xz, .tar.bz2) 완전 해제 ---
     def _extract_compound_tar_native(self, archive_path: str, output_dir: str, on_progress, start_time: float, password: Optional[str] = None):

@@ -9,7 +9,7 @@ import os
 import sys
 import threading
 import time
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence, Union
 
 import customtkinter as ctk
 
@@ -52,6 +52,8 @@ class InstantProgressDialog(ctk.CTk):
         self.result_status = "PENDING"
         self.error_message: Optional[str] = None
         self.is_done = False
+        self._cleanup_executed = False
+        self._cancel_deadline_id: Optional[str] = None
         self.start_time = time.time()
         self._timer_id: Optional[str] = None
 
@@ -214,7 +216,29 @@ class InstantProgressDialog(ctk.CTk):
             except Exception:
                 pass
             self._timer_id = None
+        if getattr(self, "_cancel_deadline_id", None):
+            try:
+                self.after_cancel(self._cancel_deadline_id)
+            except Exception:
+                pass
+            self._cancel_deadline_id = None
         super().destroy()
+
+    def _run_cancel_cleanup_once(self):
+        if self.on_cancel_cleanup and not getattr(self, "_cleanup_executed", False):
+            self._cleanup_executed = True
+            try:
+                self.on_cancel_cleanup()
+            except Exception:
+                pass
+
+    def _finalize_cancel_timeout(self):
+        self._cancel_deadline_id = None
+        if self.is_done:
+            return
+        self.is_done = True
+        self._run_cancel_cleanup_once()
+        self.destroy()
 
     def _on_progress_callback(self, info: dict):
         if self.is_done:
@@ -243,6 +267,11 @@ class InstantProgressDialog(ctk.CTk):
             self.after(0, lambda err=e: self._on_task_error(err))
 
     def _on_task_success(self):
+        if self.result_status == "CANCEL":
+            self.is_done = True
+            self._run_cancel_cleanup_once()
+            self.destroy()
+            return
         if self.is_done:
             return
         self.is_done = True
@@ -273,39 +302,25 @@ class InstantProgressDialog(ctk.CTk):
 
         if "취소" in err_msg or "cancel" in err_msg.lower() or self.result_status == "CANCEL":
             self.result_status = "CANCEL"
-            if self.on_cancel_cleanup:
-                try:
-                    self.on_cancel_cleanup()
-                except Exception:
-                    pass
+            self._run_cancel_cleanup_once()
             self.destroy()
             return
 
         self.result_status = "ERROR"
         self.error_message = err_msg
-        if self.on_cancel_cleanup:
-            try:
-                self.on_cancel_cleanup()
-            except Exception:
-                pass
+        self._run_cancel_cleanup_once()
         self.destroy()
 
     def on_cancel(self):
-        if self.is_done:
+        if self.is_done or self.result_status == "CANCEL":
             return
-        self.is_done = True
         self.result_status = "CANCEL"
         self.btn_cancel.configure(text=t("instant_cancelling"), state="disabled")
         self.lbl_file.configure(text=t("instant_cancelling_msg"), text_color="#fa5252")
         self.worker.cancel()
-
-        if self.on_cancel_cleanup:
-            try:
-                self.on_cancel_cleanup()
-            except Exception:
-                pass
-
-        self.after(150, self.destroy)
+        # 백그라운드 워커가 롤백 정리 후 _on_task_error를 통해 창을 닫도록 대기 (무한 대기 방지용 5초 타임아웃)
+        if getattr(self, "_cancel_deadline_id", None) is None:
+            self._cancel_deadline_id = self.after(5000, self._finalize_cancel_timeout)
 
 
 def is_archive_password_protected(archive_path: str) -> tuple[bool, Optional[list]]:
@@ -339,28 +354,59 @@ def show_native_notification(title: str, message: str, is_error: bool = False):
     print(f"[{title}] {message}")
 
 
-def run_instant_compress(target_path: str) -> bool:
-    """일반 파일 또는 폴더를 현재 위치에 초고속 .zip으로 즉시 압축합니다."""
+def run_instant_compress(
+    target_paths: Union[str, os.PathLike, Sequence[Union[str, os.PathLike]]]
+) -> bool:
+    """일반 파일 또는 폴더(단일/다중 선택)를 현재 위치에 초고속 .zip으로 즉시 압축합니다."""
+    lang = "EN"
     try:
-        set_language(load_settings().get("lang", "EN"))
+        lang = load_settings().get("lang", "EN")
+        set_language(lang)
     except Exception:
         pass
 
-    if not os.path.exists(target_path):
-        show_native_notification(t("dialog_error"), t("instant_err_target_not_found", path=target_path), is_error=True)
+    if isinstance(target_paths, (str, os.PathLike)):
+        raw_paths = [os.fspath(target_paths)]
+    else:
+        raw_paths = [os.fspath(p) for p in target_paths if p]
+
+    if not raw_paths:
         return False
 
-    target_abs = os.path.abspath(target_path)
-    target_dir = os.path.dirname(target_abs)
-    base_name = os.path.basename(target_abs)
-    if os.path.isfile(target_abs):
-        base_name = os.path.splitext(base_name)[0]
+    targets = []
+    for raw_p in raw_paths:
+        if not os.path.exists(raw_p):
+            show_native_notification(t("dialog_error"), t("instant_err_target_not_found", path=raw_p), is_error=True)
+            return False
+        abs_p = os.path.abspath(raw_p)
+        if abs_p not in targets:
+            targets.append(abs_p)
+
+    parent_dirs = {os.path.dirname(p) for p in targets}
+    if len(parent_dirs) == 1:
+        target_dir = next(iter(parent_dirs))
+    else:
+        try:
+            common = os.path.commonpath(targets)
+            target_dir = common if os.path.isdir(common) else os.path.dirname(common)
+        except ValueError:
+            target_dir = os.path.dirname(targets[0])
+
+    first = targets[0]
+    first_base = os.path.splitext(os.path.basename(first))[0] if os.path.isfile(first) else os.path.basename(first)
+    if len(targets) == 1:
+        base_name = first_base
+        display_name = os.path.basename(first)
+    else:
+        more_count = len(targets) - 1
+        base_name = f"{first_base}_and_{more_count}_more" if lang == "EN" else f"{first_base}_외_{more_count}개"
+        display_name = f"{os.path.basename(first)} (+{more_count})"
 
     out_zip = get_unique_filepath(target_dir, base_name, ".zip")
 
     def do_compress(w: CompressionWorker, progress_cb: Callable[[dict], None]):
         w.compress_sync(
-            source_paths=[target_abs],
+            source_paths=targets,
             output_archive_path=out_zip,
             format_type="zip",
             zip_method="zstd",
@@ -377,7 +423,7 @@ def run_instant_compress(target_path: str) -> bool:
     dialog = InstantProgressDialog(
         title=t("instant_title_compress"),
         operation_name=t("status_compressing"),
-        target_name=os.path.basename(target_abs),
+        target_name=display_name,
         worker_task_fn=do_compress,
         on_cancel_cleanup=cleanup_on_cancel,
     )
@@ -456,10 +502,6 @@ def run_instant_extract(archive_path: str) -> str:
             except Exception:
                 pass
 
-    preexisting_top_names = (
-        set(os.listdir(out_dir)) if os.path.isdir(out_dir) else set()
-    )
-    started_at = time.time()
     os.makedirs(out_dir, exist_ok=True)
 
     def do_extract(w: CompressionWorker, progress_cb: Callable[[dict], None]):
@@ -470,25 +512,13 @@ def run_instant_extract(archive_path: str) -> str:
             on_progress=progress_cb,
         )
 
-    def cleanup_on_cancel():
-        try:
-            worker = CompressionWorker()
-            worker._cleanup_corrupted_extractions(
-                out_dir,
-                archive_abs,
-                None,
-                preexisting_top_names=preexisting_top_names,
-                started_at=started_at,
-            )
-        except Exception:
-            pass
-
+    # extract_sync가 실패/취소 시 자체 _cleanup_corrupted_extractions 롤백을 수행하므로 이중 정리 방지
     dialog = InstantProgressDialog(
         title=t("instant_title_extract"),
         operation_name=t("status_extracting"),
         target_name=os.path.basename(archive_abs),
         worker_task_fn=do_extract,
-        on_cancel_cleanup=cleanup_on_cancel,
+        on_cancel_cleanup=None,
     )
     dialog.mainloop()
 

@@ -103,8 +103,10 @@ def check_archive_has_single_root_folder(entries: list) -> Tuple[bool, Optional[
         name = e.get("name", "").replace("\\", "/").strip("/")
         if not name:
             continue
-        parts = name.split("/")
-        if parts[0] in ("__MACOSX", ".DS_Store"):
+        parts = [p for p in name.split("/") if p]
+        while parts and parts[0] == ".":
+            parts.pop(0)
+        if not parts or parts[0] in ("__MACOSX", ".DS_Store"):
             continue
 
         root_name = parts[0]

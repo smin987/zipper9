@@ -45,13 +45,21 @@ class TestReviewFixes20261127(unittest.TestCase):
 
         class FakeDialog:
             def __init__(self, **kwargs):
-                captured["cleanup"] = kwargs["on_cancel_cleanup"]
+                captured["worker_task_fn"] = kwargs["worker_task_fn"]
+                captured["cleanup"] = kwargs.get("on_cancel_cleanup")
                 self.result_status = "CANCEL"
                 self.error_message = ""
 
             def mainloop(self):
-                # 해제 취소 시 cleanup_on_cancel 즉시 호출 시뮬레이션
-                captured["cleanup"]()
+                # extract_sync 내부 롤백 실행 시에도 기존 폴더 파일이 보존되는지 검증
+                w = CompressionWorker()
+                with patch.object(w, "_extract_via_7z", side_effect=RuntimeError("Operation cancelled")):
+                    try:
+                        captured["worker_task_fn"](w, lambda _info: None)
+                    except RuntimeError:
+                        pass
+                if captured["cleanup"] is not None:
+                    captured["cleanup"]()
 
         with patch("zipper9_ui.bridge.instant_ops.InstantProgressDialog", FakeDialog), patch(
             "zipper9_ui.bridge.instant_ops.show_native_notification"

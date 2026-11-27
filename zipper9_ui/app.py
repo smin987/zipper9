@@ -2614,6 +2614,8 @@ class Zipper9App(ctk.CTk):
             if target_state:
                 ok = register_context_menu()
                 def _on_done():
+                    if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                        return
                     if ok:
                         self.lbl_status.configure(text=t("status_context_on"))
                     else:
@@ -2621,10 +2623,12 @@ class Zipper9App(ctk.CTk):
                         self.context_menu_switch.deselect()
                     self.user_settings["context_menu"] = bool(ok and target_state)
                     self.save_current_settings()
-                self.after(0, _on_done)
+                self._safe_after(0, _on_done)
             else:
                 ok = unregister_context_menu()
                 def _on_done():
+                    if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                        return
                     if ok:
                         self.lbl_status.configure(text=t("status_context_off"))
                     else:
@@ -2632,7 +2636,7 @@ class Zipper9App(ctk.CTk):
                         self.context_menu_switch.select()
                     self.user_settings["context_menu"] = False
                     self.save_current_settings()
-                self.after(0, _on_done)
+                self._safe_after(0, _on_done)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -2647,6 +2651,8 @@ class Zipper9App(ctk.CTk):
             if target_state:
                 ok = register_file_associations()
                 def _on_done():
+                    if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                        return
                     if ok:
                         self.lbl_status.configure(text=t("status_archive_icon_on"))
                     else:
@@ -2655,10 +2661,12 @@ class Zipper9App(ctk.CTk):
                     self.user_settings["archive_icons"] = ok
                     self.save_current_settings()
                     self._update_sources_view()
-                self.after(0, _on_done)
+                self._safe_after(0, _on_done)
             else:
                 ok = unregister_file_associations()
                 def _on_done():
+                    if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                        return
                     if ok:
                         self.lbl_status.configure(text=t("status_archive_icon_off"))
                     else:
@@ -2667,7 +2675,7 @@ class Zipper9App(ctk.CTk):
                     self.user_settings["archive_icons"] = False
                     self.save_current_settings()
                     self._update_sources_view()
-                self.after(0, _on_done)
+                self._safe_after(0, _on_done)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -2894,6 +2902,8 @@ class Zipper9App(ctk.CTk):
         )
 
         def on_progress(info):
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             pct = info["percentage"] / 100.0
             self.progress_bar.set(pct)
             cur_file = info.get("file", "").strip()
@@ -2918,6 +2928,8 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=status_text)
 
         def on_finish(msg):
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             self._set_busy_ui(False)
             self.progress_bar.set(1.0)
             self.lbl_status.configure(text=msg)
@@ -2925,6 +2937,8 @@ class Zipper9App(ctk.CTk):
                 t("compress_finish_title"),
                 t("compress_finish_msg", msg=msg, path=out_path),
             )
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             # 작업 완료 알림창 확인 후 목록 및 일회성 암호 필드 초기화 (사용자 설정 분할 프리셋 등은 기억 유지)
             self._clear_sources()
             if hasattr(self, "entry_password"):
@@ -2933,6 +2947,8 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=f"{t('status_ready')} - {msg}")
 
         def on_error(err):
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             self._set_busy_ui(False)
             self.lbl_status.configure(text=f"{t('dialog_error')}: {err}")
             messagebox.showerror(t("dialog_error"), t("err_compress_failed", err=err))
@@ -3033,6 +3049,8 @@ class Zipper9App(ctk.CTk):
         self.lbl_status.configure(text=t("status_extracting_to", dest=dest_display))
 
         def on_progress(info):
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             pct = info["percentage"] / 100.0
             self.progress_bar.set(pct)
             cur_file = info.get("file", "").strip()
@@ -3057,6 +3075,8 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=status_text)
 
         def on_finish(msg):
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             self._set_busy_ui(False)
             self.progress_bar.set(1.0)
             self.lbl_status.configure(text=msg)
@@ -3093,16 +3113,21 @@ class Zipper9App(ctk.CTk):
                         except Exception:
                             pass
                 try:
-                    self.lower()
+                    if not getattr(self, "_is_destroyed", False) and self.winfo_exists():
+                        self.lower()
                 except Exception:
                     pass
 
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             # 앱을 종료하지 않고 유지하며 다음 작업을 위해 뷰 초기화
             self._clear_extract_view()
             self.progress_bar.set(0.0)
             self.lbl_status.configure(text=f"{t('status_ready')} - {msg}")
 
         def on_error(err):
+            if getattr(self, "_is_destroyed", False) or not self.winfo_exists():
+                return
             self._set_busy_ui(False)
             err_str = str(err)
             lower_err = err_str.lower()
@@ -3157,10 +3182,10 @@ class Zipper9App(ctk.CTk):
 def main():
     args = sys.argv[1:]
 
-    # 1. 탐색기 우클릭 즉시 압축 핸들러
+    # 1. 탐색기 우클릭 즉시 압축 핸들러 (단일/다중 선택 모두 지원)
     if len(args) >= 2 and args[0] == "--compress-instant":
-        target = args[1]
-        run_instant_compress(target)
+        targets = [p for p in args[1:] if p]
+        run_instant_compress(targets if len(targets) > 1 else targets[0])
         sys.exit(0)
 
     # 2. 탐색기 우클릭 즉시 압축해제 핸들러
@@ -3182,18 +3207,17 @@ def main():
         else:
             sys.exit(0)
 
-    # 3. 일반 실행 또는 파일/폴더 매개변수 전달 실행
+    # 3. 일반 실행 또는 파일/폴더(단일/다중) 매개변수 전달 실행
     app = Zipper9App()
     if args:
-        first_arg = args[0]
-        if os.path.exists(first_arg):
-            if is_archive_file(first_arg):
-                app._load_archive_for_extract_async(first_arg)
-            else:
-                abs_first = os.path.abspath(first_arg)
-                if abs_first not in app.selected_sources:
-                    app.selected_sources.append(abs_first)
-                app._update_sources_view()
+        existing_args = [os.path.abspath(p) for p in args if os.path.exists(p)]
+        if len(existing_args) == 1 and is_archive_file(existing_args[0]):
+            app._load_archive_for_extract_async(existing_args[0])
+        elif existing_args:
+            for abs_item in existing_args:
+                if abs_item not in app.selected_sources:
+                    app.selected_sources.append(abs_item)
+            app._update_sources_view()
 
     app.mainloop()
 
