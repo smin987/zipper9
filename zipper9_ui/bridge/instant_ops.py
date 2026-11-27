@@ -13,6 +13,12 @@ from typing import Callable, Optional
 
 import customtkinter as ctk
 
+from zipper9_ui.bridge.archive_utils import (
+    check_archive_has_single_root_folder,
+    get_archive_folder_name,
+    get_conflicting_extracted_files,
+    get_unique_filepath,
+)
 from zipper9_ui.bridge.worker import (
     CompressionWorker,
     list_archive_entries,
@@ -71,7 +77,7 @@ class InstantProgressDialog(ctk.CTk):
         # 앱 아이콘 설정
         try:
             base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            icon_path = os.path.join(base_dir, "tools", "icon.ico")
+            icon_path = os.path.join(base_dir, "assets", "zipper9.ico")
             if os.path.isfile(icon_path):
                 self.iconbitmap(icon_path)
         except Exception:
@@ -302,82 +308,6 @@ class InstantProgressDialog(ctk.CTk):
         self.after(150, self.destroy)
 
 
-def get_unique_filepath(target_dir: str, base_name: str, ext: str) -> str:
-    """파일명 중복 시 (1), (2) 넘버링을 붙여 고유한 파일 경로 반환"""
-    candidate = os.path.join(target_dir, f"{base_name}{ext}")
-    if not os.path.exists(candidate):
-        return candidate
-    idx = 1
-    while True:
-        candidate = os.path.join(target_dir, f"{base_name} ({idx}){ext}")
-        if not os.path.exists(candidate):
-            return candidate
-        idx += 1
-
-
-def check_archive_has_single_root_folder(entries: list) -> tuple[bool, Optional[str]]:
-    """아카이브 내부가 단일 최상위 폴더 1개에 통으로 묶여있는지 판별."""
-    if not entries:
-        return False, None
-
-    root_items = set()
-    has_root_file = False
-
-    for e in entries:
-        name = e.get("name", "").replace("\\", "/").strip("/")
-        if not name:
-            continue
-        parts = name.split("/")
-        if parts[0] in ("__MACOSX", ".DS_Store"):
-            continue
-
-        root_name = parts[0]
-        root_items.add(root_name)
-        if len(parts) == 1 and not e.get("is_dir", False):
-            has_root_file = True
-
-    if len(root_items) == 1 and not has_root_file:
-        single_name = list(root_items)[0]
-        return True, single_name
-    return False, None
-
-
-def get_conflicting_extracted_files(entries: list, output_dir: str) -> list[str]:
-    """해제 대상 디렉터리에 이미 존재하는 파일들의 목록을 반환"""
-    conflicts = []
-    if not entries or not output_dir:
-        return conflicts
-    for e in entries:
-        if e.get("is_dir", False):
-            continue
-        name = e.get("name", "").strip()
-        if not name:
-            continue
-        rel_path = name.replace("/", os.sep).replace("\\", os.sep)
-        full_path = os.path.join(output_dir, rel_path)
-        if os.path.isfile(full_path):
-            conflicts.append(full_path)
-    return conflicts
-
-
-def get_archive_folder_name(archive_path: str) -> str:
-    """압축 파일명에서 확장자를 제거하여 해제 대상 기본 폴더명 반환"""
-    import re
-    base = os.path.basename(archive_path)
-    base = re.sub(r"\.(?:7z|zip|tar|rar|gz|xz|bz2|lz4|zst)\.\d{3}$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.part\d+\.rar$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.vol\d+(?:\+\d+)?\.egg$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.\d{3}$", "", base)
-    base = re.sub(r"\.[za]\d{2,}$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.r\d{2,}$", "", base, flags=re.IGNORECASE)
-
-    lower = base.lower()
-    for de in [".tar.gz", ".tar.xz", ".tar.bz2", ".tar.lz4", ".tar.zst", ".tgz", ".txz", ".tbz2"]:
-        if lower.endswith(de):
-            return base[: -len(de)]
-    return os.path.splitext(base)[0]
-
-
 def is_archive_password_protected(archive_path: str) -> tuple[bool, Optional[list]]:
     """아카이브의 암호화 여부를 검사합니다.
     Returns:
@@ -526,6 +456,10 @@ def run_instant_extract(archive_path: str) -> str:
             except Exception:
                 pass
 
+    preexisting_top_names = (
+        set(os.listdir(out_dir)) if os.path.isdir(out_dir) else set()
+    )
+    started_at = time.time()
     os.makedirs(out_dir, exist_ok=True)
 
     def do_extract(w: CompressionWorker, progress_cb: Callable[[dict], None]):
@@ -539,7 +473,13 @@ def run_instant_extract(archive_path: str) -> str:
     def cleanup_on_cancel():
         try:
             worker = CompressionWorker()
-            worker._cleanup_corrupted_extractions(out_dir, archive_abs, None)
+            worker._cleanup_corrupted_extractions(
+                out_dir,
+                archive_abs,
+                None,
+                preexisting_top_names=preexisting_top_names,
+                started_at=started_at,
+            )
         except Exception:
             pass
 

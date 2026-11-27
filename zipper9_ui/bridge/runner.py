@@ -9,6 +9,7 @@ import tempfile
 import time
 from typing import Callable, Iterator, List, Optional, Set, Tuple
 
+from zipper9_ui.bridge.archive_utils import is_safe_archive_member
 from zipper9_ui.bridge.binaries import (
     STARTUP_INFO,
     SUBPROCESS_FLAGS,
@@ -291,9 +292,9 @@ def cleanup_corrupted_extractions(
         if entries:
             for e in entries:
                 rel_name = e.get("name", "")
-                if not rel_name:
+                if not rel_name or not is_safe_archive_member(output_dir, rel_name):
                     continue
-                fp = os.path.join(output_dir, rel_name)
+                fp = os.path.abspath(os.path.join(output_dir, rel_name))
                 if not os.path.isfile(fp):
                     continue
                 # 기존부터 존재했고 이번 작업으로 수정되지 않은 파일은 보호
@@ -305,36 +306,31 @@ def cleanup_corrupted_extractions(
                     except Exception:
                         continue
                 safe_remove_file(fp)
-        else:
-            if preexisting_top_names is not None:
-                # 아카이브 목록을 알 수 없는 상태에서는 해제 시작 전 없던 최상위 항목만 안전 정리
-                current_top = set(os.listdir(output_dir))
-                new_items = current_top - preexisting_top_names
-                for item in new_items:
-                    item_path = os.path.join(output_dir, item)
-                    if os.path.isfile(item_path):
-                        safe_remove_file(item_path)
-                    elif os.path.isdir(item_path):
-                        shutil.rmtree(item_path, ignore_errors=True)
-            else:
-                for root, dirs, files in os.walk(output_dir, topdown=False):
-                    for f in files:
-                        fp = os.path.join(root, f)
-                        safe_remove_file(fp)
+        elif preexisting_top_names is not None:
+            # 아카이브 목록을 알 수 없는 상태에서는 해제 시작 전 없던 최상위 항목만 안전 정리
+            # (preexisting_top_names가 None이면 기존 사용자 파일 보호를 위해 전수 삭제 금지)
+            current_top = set(os.listdir(output_dir))
+            new_items = current_top - preexisting_top_names
+            for item in new_items:
+                item_path = os.path.abspath(os.path.join(output_dir, item))
+                if os.path.isfile(item_path):
+                    safe_remove_file(item_path)
+                elif os.path.isdir(item_path):
+                    shutil.rmtree(item_path, ignore_errors=True)
 
-        for root, dirs, _ in os.walk(output_dir, topdown=False):
-            for d in dirs:
-                dp = os.path.join(root, d)
-                if preexisting_top_names is not None:
+        if preexisting_top_names is not None:
+            for root, dirs, _ in os.walk(output_dir, topdown=False):
+                for d in dirs:
+                    dp = os.path.abspath(os.path.join(root, d))
                     rel_d = os.path.relpath(dp, output_dir).replace("\\", "/").split("/")[0]
                     if rel_d in preexisting_top_names:
                         continue
-                try:
-                    os.rmdir(dp)
-                except Exception:
-                    pass
+                    try:
+                        os.rmdir(dp)
+                    except Exception:
+                        pass
 
-        if not preexisting_top_names and os.path.isdir(output_dir) and not os.listdir(output_dir):
+        if preexisting_top_names is not None and not preexisting_top_names and os.path.isdir(output_dir) and not os.listdir(output_dir):
             try:
                 os.rmdir(output_dir)
             except Exception:

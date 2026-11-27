@@ -1,10 +1,9 @@
-"""아카이브 내부 파일 목록 조회 모듈 (7z -slt, TAR.LZ4, ALZ/unalz)."""
+"""아카이브 내부 파일 목록 조회 모듈 (7z -slt, TAR.LZ4 스트리밍, ALZ/unalz)."""
 
 import os
 import re
 import subprocess
-import tempfile
-import time
+import tarfile
 from typing import List, Optional
 
 from zipper9_ui.bridge.binaries import (
@@ -72,6 +71,81 @@ def list_alz_entries(archive_path: str, password: Optional[str] = None) -> List[
     return results
 
 
+def _is_valid_lz4_stream(archive_path: str) -> bool:
+    """단일 .lz4 파일이 실제 유효한 LZ4 압축 스트림인지 `lz4 -t`로 검증합니다."""
+    if not LZ4_PATH:
+        return False
+    try:
+        res = subprocess.run(
+            [LZ4_PATH, "-t", archive_path],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=SUBPROCESS_FLAGS,
+            startupinfo=STARTUP_INFO,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _list_tar_lz4_streaming(archive_path: str) -> Optional[List[dict]]:
+    """임시 파일 없이 `lz4 -dc` stdout 스트림을 tarfile.open(mode='r|')로 순회하여 목록을 조회합니다."""
+    if not LZ4_PATH:
+        return [{"name": t("err_lister_no_lz4"), "uncompressed_size": 0, "compressed_size": 0, "is_dir": False}]
+
+    proc = subprocess.Popen(
+        [LZ4_PATH, "-dc", archive_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        creationflags=SUBPROCESS_FLAGS,
+        startupinfo=STARTUP_INFO,
+    )
+    results: List[dict] = []
+    try:
+        assert proc.stdout is not None
+        with tarfile.open(fileobj=proc.stdout, mode="r|") as tf:
+            for member in tf:
+                results.append({
+                    "name": member.name,
+                    "uncompressed_size": member.size,
+                    "compressed_size": member.size,
+                    "is_dir": member.isdir(),
+                    "is_encrypted": False,
+                })
+        proc.wait()
+        if proc.returncode == 0:
+            return results
+        raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
+    except (tarfile.TarError, EOFError, OSError, ValueError):
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.0)
+        except Exception:
+            pass
+        # 단일 .lz4 (non-tar) 파일인 경우 실제 LZ4 스트림 유효성(lz4 -t) 통과 시에만 단건 반환
+        if (
+            archive_path.lower().endswith(".lz4")
+            and not archive_path.lower().endswith(".tar.lz4")
+            and _is_valid_lz4_stream(archive_path)
+        ):
+            base_name = os.path.basename(archive_path)[:-4] or os.path.basename(archive_path)
+            sz = os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0
+            return [{
+                "name": base_name,
+                "uncompressed_size": sz,
+                "compressed_size": sz,
+                "is_dir": False,
+                "is_encrypted": False,
+            }]
+        raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
+    finally:
+        try:
+            if proc.stdout:
+                proc.stdout.close()
+        except Exception:
+            pass
+
+
 def _append_7z_entry(results: List[dict], current: dict, archive_path: str) -> None:
     """파싱된 7z -slt 엔트리 딕셔너리를 표준 목록 항목으로 변환하여 추가합니다."""
     if "Path" not in current or current["Path"] == archive_path:
@@ -97,24 +171,9 @@ def list_archive_entries(archive_path: str, password: Optional[str] = None) -> L
         return list_alz_entries(archive_path, password=password)
 
     if lower.endswith(".tar.lz4") or lower.endswith(".lz4"):
-        if not LZ4_PATH:
-            return [{"name": t("err_lister_no_lz4"), "uncompressed_size": 0, "compressed_size": 0, "is_dir": False}]
-        temp_tar = os.path.join(tempfile.gettempdir(), f"zipper9_peek_{os.getpid()}_{int(time.time()*1000)}.tar")
-        try:
-            res = subprocess.run(
-                [LZ4_PATH, "-d", "-f", archive_path, temp_tar],
-                capture_output=True,
-                creationflags=SUBPROCESS_FLAGS,
-                startupinfo=STARTUP_INFO,
-            )
-            if res.returncode == 0 and os.path.exists(temp_tar):
-                return list_archive_entries(temp_tar, password=password)
-        finally:
-            if os.path.exists(temp_tar):
-                try:
-                    os.remove(temp_tar)
-                except Exception:
-                    pass
+        stream_res = _list_tar_lz4_streaming(archive_path)
+        if stream_res is not None:
+            return stream_res
 
     if SEVEN_ZIP_PATH:
         cmd = [SEVEN_ZIP_PATH, "l", "-slt", "-sccUTF-8"]
@@ -173,11 +232,6 @@ def list_archive_entries(archive_path: str, password: Optional[str] = None) -> L
         if in_entries:
             _append_7z_entry(results, current, archive_path)
 
-        if results:
-            return results
-
-        if res.returncode != 0:
-            raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")
-        return []
+        return results
 
     raise ValueError(f"UNSUPPORTED_ARCHIVE: {t('err_unsupported_archive_format')}")

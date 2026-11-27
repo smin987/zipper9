@@ -48,6 +48,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run Multi-Platform Headless Engine & Integrity Tests
+      - name: Run Multi-Platform Headless Engine & Unit Tests (Windows / macOS)
+        if: runner.os != 'Linux'
         run: |
-          python -m unittest tests/test_engines_headless.py -v
+          python -m unittest discover -s tests -v
+
+      - name: Run Multi-Platform Headless Engine & Unit Tests (Linux Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a python -m unittest discover -s tests -v

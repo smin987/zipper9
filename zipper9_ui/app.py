@@ -13,7 +13,9 @@ Smart Architecture:
 - Non-blocking OLE Drag & Drop via safe asynchronous mainloop scheduling
 """
 
+import ctypes
 import os
+import queue
 import re
 import sys
 import subprocess
@@ -69,6 +71,12 @@ from zipper9_ui.bridge.file_association import (
     register_file_associations,
     unregister_file_associations,
     is_file_associations_registered,
+)
+from zipper9_ui.bridge.archive_utils import (
+    check_archive_has_single_root_folder,
+    get_archive_folder_name,
+    get_conflicting_extracted_files,
+    get_unique_filepath,
 )
 from zipper9_ui.bridge.instant_ops import (
     run_instant_compress,
@@ -161,35 +169,6 @@ SPLIT_EXT_REGEX = re.compile(
     r"(\.r\d{2,}$)",
     re.IGNORECASE,
 )
-
-
-def get_archive_folder_name(archive_path: str) -> str:
-    """압축 파일명에서 분할 확장자 및 복합 확장자를 제거하여 해제 대상 기본 폴더명 반환"""
-    base = os.path.basename(archive_path)
-
-    # 1. 분할 압축 확장자 제거: .7z.001, .zip.001, .part1.rar, .vol1.egg, .z01, .001 등
-    base = re.sub(r"\.(?:7z|zip|tar|rar|gz|xz|bz2|lz4|zst)\.\d{3}$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.part\d+\.rar$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.vol\d+(?:\+\d+)?\.egg$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.\d{3}$", "", base)
-    base = re.sub(r"\.[za]\d{2,}$", "", base, flags=re.IGNORECASE)
-    base = re.sub(r"\.r\d{2,}$", "", base, flags=re.IGNORECASE)
-
-    lower = base.lower()
-    double_exts = [
-        ".tar.gz",
-        ".tar.xz",
-        ".tar.bz2",
-        ".tar.lz4",
-        ".tar.zst",
-        ".tgz",
-        ".txz",
-        ".tbz2",
-    ]
-    for de in double_exts:
-        if lower.endswith(de):
-            return base[: -len(de)]
-    return os.path.splitext(base)[0]
 
 
 def is_archive_file(path: str) -> bool:
@@ -286,82 +265,6 @@ def find_primary_archive(paths: list[str]) -> str | None:
         return first_vol_sibling
 
     return first_cand
-
-
-def get_unique_filepath(target_dir: str, base_name: str, ext: str) -> str:
-    """파일명 중복 시 (1), (2) 넘버링을 붙여 고유한 파일 경로 반환"""
-    candidate = os.path.join(target_dir, f"{base_name}{ext}")
-    if not os.path.exists(candidate):
-        return candidate
-    idx = 1
-    while True:
-        candidate = os.path.join(target_dir, f"{base_name} ({idx}){ext}")
-        if not os.path.exists(candidate):
-            return candidate
-        idx += 1
-
-
-def check_archive_has_single_root_folder(entries: list) -> tuple[bool, str | None]:
-    """아카이브 내부가 '단일 최상위 폴더 1개'에 통으로 묶여있는지 판별.
-    반환값: (is_single_root, root_folder_name)
-    - True: 최상위가 단일 폴더 1개 -> 추가 폴더를 만들지 않고 현재 위치에 바로 해제 (이중 폴더 방지)
-    - False: 최상위에 여러 파일/폴더가 공존 -> 파일명으로 폴더를 만들어서 해제
-    """
-    if not entries:
-        return False, None
-
-    root_items = set()
-    has_root_file = False
-
-    for e in entries:
-        name = e.get("name", "").replace("\\", "/").strip("/")
-        if not name:
-            continue
-        parts = name.split("/")
-        # macOS 메타데이터 폴더나 특수 파일 제외
-        if parts[0] in ("__MACOSX", ".DS_Store"):
-            continue
-
-        root_name = parts[0]
-        root_items.add(root_name)
-
-        # 루트 레벨에 바로 파일이 존재하는지 검사
-        if len(parts) == 1 and not e.get("is_dir", False):
-            has_root_file = True
-
-    # 최상위 루트 항목이 정확히 1개이고, 그 항목이 루트 레벨 단독 파일이 아닌 폴더인 경우
-    if len(root_items) == 1 and not has_root_file:
-        single_folder = list(root_items)[0]
-        return True, single_folder
-
-    return False, None
-
-
-def get_conflicting_extracted_files(entries: list, output_dir: str) -> list[str]:
-    """해제 대상 디렉터리에 이미 존재하는 파일들의 목록을 반환합니다.
-    - entries: 아카이브 내부 파일 정보 딕셔너리 리스트 (name, is_dir 등)
-    - output_dir: 7z가 실제로 파일들을 풀어낼 최상위 대상 디렉터리
-    """
-    conflicts = []
-    if not entries or not output_dir:
-        return conflicts
-
-    for e in entries:
-        if e.get("is_dir", False):
-            continue
-
-        name = e.get("name", "").strip()
-        if not name:
-            continue
-
-        # OS 표준 파일 경로 구분자로 치환
-        rel_path = name.replace("/", os.sep).replace("\\", os.sep)
-        full_path = os.path.join(output_dir, rel_path)
-
-        if os.path.isfile(full_path):
-            conflicts.append(full_path)
-
-    return conflicts
 
 
 def parse_split_size(text: str) -> str | None:
@@ -490,6 +393,10 @@ class Zipper9App(ctk.CTk):
         # 알고리즘 선택 상태 (저장된 마지막 알고리즘 복원)
         self.selected_algo = self.user_settings.get("selected_algo", "zstd")
         self.algo_cards = {}
+        self._is_destroyed = False
+        self._pending_after_ids = []
+        self._poll_after_id = None
+        self._ui_queue = queue.SimpleQueue()
 
         # 4. UI 빌드
         self._build_ui()
@@ -498,23 +405,65 @@ class Zipper9App(ctk.CTk):
         # 5. 종료 시 마지막 창 크기 및 상태 저장 이벤트 바인딩
         self.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
-        # 6. 윈도우 렌더링 후 드래그 앤 드롭 초기화
-        self.after(150, self._setup_drag_and_drop)
+        # 6. 윈도우 렌더링 후 드래그 앤 드롭 초기화 및 백그라운드 UI 큐 폴링 시작
+        self._safe_after(150, self._setup_drag_and_drop)
+        self._safe_after(25, self._poll_ui_queue)
 
         # 7. 백그라운드 릴리즈 업데이트 확인 (1일 1회 체크)
-        self.after(500, self._schedule_update_check)
+        self._safe_after(500, self._schedule_update_check)
+
+    def _poll_ui_queue(self):
+        """백그라운드 스레드가 적재한 UI 콜백을 메인 GUI 스레드에서 안전하게 실행합니다."""
+        if getattr(self, "_is_destroyed", False):
+            return
+        q = getattr(self, "_ui_queue", None)
+        if q is not None:
+            while True:
+                try:
+                    cb, args = q.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    cb(*args)
+                except Exception:
+                    traceback.print_exc()
+        try:
+            if not getattr(self, "_is_destroyed", False) and self.winfo_exists():
+                self._poll_after_id = self.after(25, self._poll_ui_queue)
+        except Exception:
+            self._poll_after_id = None
+
+    def _safe_after(self, delay_ms: int, callback, *args):
+        """백그라운드 스레드에서는 큐로 위임하고, 메인 스레드에서는 after()를 안전 예약합니다."""
+        if getattr(self, "_is_destroyed", False):
+            return None
+        if threading.current_thread() is not threading.main_thread():
+            q = getattr(self, "_ui_queue", None)
+            if q is not None:
+                q.put((callback, args))
+            return None
+        try:
+            if not self.winfo_exists():
+                return None
+            after_id = self.after(delay_ms, callback, *args)
+            if hasattr(self, "_pending_after_ids"):
+                self._pending_after_ids.append(after_id)
+            return after_id
+        except Exception:
+            return None
 
     def _setup_drag_and_drop(self):
-        # Windows 관리자 권한 UIPI 드래그 앤 드롭 차단 방어 (ChangeWindowMessageFilter)
-        try:
-            WM_DROPFILES = 0x0233
-            WM_COPYDATA = 0x004A
-            WM_COPYGLOBALDATA = 0x0049
-            MSGFLT_ALLOW = 1
-            for msg in [WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA]:
-                ctypes.windll.user32.ChangeWindowMessageFilter(msg, MSGFLT_ALLOW)
-        except Exception:
-            pass
+        if sys.platform == "win32":
+            # Windows 관리자 권한 UIPI 드래그 앤 드롭 차단 방어 (ChangeWindowMessageFilter)
+            try:
+                WM_DROPFILES = 0x0233
+                WM_COPYDATA = 0x004A
+                WM_COPYGLOBALDATA = 0x0049
+                MSGFLT_ALLOW = 1
+                for msg in [WM_DROPFILES, WM_COPYDATA, WM_COPYGLOBALDATA]:
+                    ctypes.windll.user32.ChangeWindowMessageFilter(msg, MSGFLT_ALLOW)
+            except Exception:
+                pass
 
         self.update_idletasks()
 
@@ -543,11 +492,14 @@ class Zipper9App(ctk.CTk):
                     normalized_paths.append(p)
 
             if normalized_paths:
-                self.after(10, lambda paths=normalized_paths: self._handle_drop_files_safe(paths))
+                self._safe_after(
+                    10,
+                    lambda paths=normalized_paths: self._handle_drop_files_safe(paths, async_inspect=True),
+                )
         except Exception as e:
             print(f"[드래그 드롭 후킹 에러 방어]: {e}")
 
-    def _handle_drop_files_safe(self, normalized_paths: list[str]):
+    def _handle_drop_files_safe(self, normalized_paths: list[str], async_inspect: bool = False):
         """Tkinter 메인 스레드에서 안전하게 실행되는 파일 처리기"""
         try:
             if not normalized_paths:
@@ -572,7 +524,14 @@ class Zipper9App(ctk.CTk):
             )
 
             if should_extract:
-                # [유효성 사전 검사]: 실제 열 수 있는 정상 아카이브인지 화면 전환 전에 미리 검증!
+                if async_inspect:
+                    self._load_archive_for_extract_async(
+                        archive_found,
+                        switch_to_extract=(current_tab == "compress"),
+                    )
+                    return
+
+                # [유효성 사전 검사 - 동기 경로]: 실제 열 수 있는 정상 아카이브인지 화면 전환 전에 미리 검증
                 preloaded = None
                 try:
                     preloaded = list_archive_entries(archive_found)
@@ -758,42 +717,43 @@ class Zipper9App(ctk.CTk):
         )
         self.btn_about.pack(side="right", padx=(0, 8))
 
-        # 2행: 마우스 우클릭 설정 & 압축 아이콘 설정 & 다크모드 설정 (줄 바꿈된 2단 좌측 정렬)
+        # 2행: 마우스 우클릭 설정 & 압축 아이콘 설정 (Windows 전용) & 다크모드 설정 (줄 바꿈된 2단 좌측 정렬)
         row2 = ctk.CTkFrame(header_container, fg_color="transparent")
         row2.pack(fill="x", pady=(2, 2))
 
-        # 마우스 우클릭 메뉴 활성화 토글 스위치 (왼쪽 첫 번째)
-        self.context_menu_switch = ctk.CTkSwitch(
-            row2,
-            text=t("context_menu_toggle"),
-            command=self._toggle_context_menu,
-            font=ctk.CTkFont(size=12),
-            progress_color="#4dabf7",
-            text_color=("#495057", "#f1f5f9"),
-        )
-        should_enable_context_menu = bool(self.user_settings.get("context_menu", True))
-        if should_enable_context_menu:
-            self.context_menu_switch.select()
-            # 기본값 ON 또는 저장된 설정이 ON인 경우 새 바이너리/위치로 자동 등록 및 경로 동기화
-            threading.Thread(target=register_context_menu, daemon=True).start()
-        else:
-            self.context_menu_switch.deselect()
-        self.context_menu_switch.pack(side="left", padx=(0, 16))
+        if sys.platform == "win32":
+            # 마우스 우클릭 메뉴 활성화 토글 스위치 (왼쪽 첫 번째)
+            self.context_menu_switch = ctk.CTkSwitch(
+                row2,
+                text=t("context_menu_toggle"),
+                command=self._toggle_context_menu,
+                font=ctk.CTkFont(size=12),
+                progress_color="#4dabf7",
+                text_color=("#495057", "#f1f5f9"),
+            )
+            should_enable_context_menu = bool(self.user_settings.get("context_menu", True))
+            if should_enable_context_menu:
+                self.context_menu_switch.select()
+                # 기본값 ON 또는 저장된 설정이 ON인 경우 새 바이너리/위치로 자동 등록 및 경로 동기화
+                threading.Thread(target=register_context_menu, daemon=True).start()
+            else:
+                self.context_menu_switch.deselect()
+            self.context_menu_switch.pack(side="left", padx=(0, 16))
 
-        # 압축 파일 아이콘 표시 토글 스위치 (왼쪽 두 번째)
-        self.archive_icon_switch = ctk.CTkSwitch(
-            row2,
-            text=t("archive_icon_toggle"),
-            command=self._toggle_archive_icon,
-            font=ctk.CTkFont(size=12),
-            progress_color="#4dabf7",
-            text_color=("#495057", "#f1f5f9"),
-        )
-        if is_file_associations_registered():
-            self.archive_icon_switch.select()
-        else:
-            self.archive_icon_switch.deselect()
-        self.archive_icon_switch.pack(side="left", padx=(0, 16))
+            # 압축 파일 아이콘 표시 토글 스위치 (왼쪽 두 번째)
+            self.archive_icon_switch = ctk.CTkSwitch(
+                row2,
+                text=t("archive_icon_toggle"),
+                command=self._toggle_archive_icon,
+                font=ctk.CTkFont(size=12),
+                progress_color="#4dabf7",
+                text_color=("#495057", "#f1f5f9"),
+            )
+            if is_file_associations_registered():
+                self.archive_icon_switch.select()
+            else:
+                self.archive_icon_switch.deselect()
+            self.archive_icon_switch.pack(side="left", padx=(0, 16))
 
         # 테마 토글 스위치 (다크 모드 - 왼쪽 세 번째)
         self.theme_switch = ctk.CTkSwitch(
@@ -2068,7 +2028,90 @@ class Zipper9App(ctk.CTk):
         )
         if path:
             primary_path = find_primary_archive([path]) or path
-            self._load_archive_for_extract(primary_path)
+            self._load_archive_for_extract_async(primary_path)
+
+    def _handle_encrypted_archive_prompt(self, path: str, reload_async: bool = False):
+        """파일명 암호화된 아카이브에 대해 비밀번호 입력 팝업을 표시하고 재로드를 수행합니다."""
+        lang = getattr(self, "current_lang", "KO")
+        dialog = ctk.CTkInputDialog(
+            title=t("dialog_pwd_required", lang=lang),
+            text=t("dialog_pwd_required_msg", lang=lang, name=os.path.basename(path)),
+        )
+        user_pwd = dialog.get_input()
+        if user_pwd:
+            if hasattr(self, "entry_extract_password"):
+                self.entry_extract_password.delete(0, "end")
+                self.entry_extract_password.insert(0, user_pwd)
+            if reload_async:
+                self._load_archive_for_extract_async(path, password=user_pwd)
+            else:
+                self._load_archive_for_extract(path, password=user_pwd)
+        elif hasattr(self, "lbl_status"):
+            self.lbl_status.configure(
+                text=t("status_pwd_cancelled", lang=lang, name=os.path.basename(path))
+            )
+
+    def _load_archive_for_extract_async(
+        self, path: str, password: str | None = None, switch_to_extract: bool = False
+    ):
+        """대용량 아카이브 목록 조회를 백그라운드 스레드에서 비동기로 수행하여 GUI 프리즈를 방지합니다."""
+        lang = getattr(self, "current_lang", "KO")
+        pwd = password or (
+            self.entry_extract_password.get().strip()
+            if hasattr(self, "entry_extract_password")
+            else None
+        )
+        self._archive_inspect_seq = getattr(self, "_archive_inspect_seq", 0) + 1
+        req_seq = self._archive_inspect_seq
+
+        if hasattr(self, "lbl_status"):
+            self.lbl_status.configure(
+                text=t("status_loading_archive", lang=lang, name=os.path.basename(path))
+            )
+
+        def _worker():
+            try:
+                entries = list_archive_entries(path, password=pwd)
+                result = ("ok", entries)
+            except PermissionError:
+                result = ("password", None)
+            except (ValueError, RuntimeError):
+                result = ("unsupported", None)
+            except Exception as exc:
+                result = ("error", exc)
+
+            def _apply():
+                if req_seq != getattr(self, "_archive_inspect_seq", 0):
+                    return
+                kind, payload = result
+                if kind == "ok":
+                    if switch_to_extract and self.active_tab == "compress":
+                        self.set_active_tab("extract")
+                    self._load_archive_for_extract(path, password=pwd, preloaded_entries=payload)
+                    if switch_to_extract and hasattr(self, "lbl_status"):
+                        self.lbl_status.configure(
+                            text=t("status_archive_detected", lang=lang, name=os.path.basename(path))
+                        )
+                elif kind == "password":
+                    if switch_to_extract and self.active_tab == "compress":
+                        self.set_active_tab("extract")
+                    self._handle_encrypted_archive_prompt(path, reload_async=True)
+                elif kind == "unsupported":
+                    messagebox.showwarning(
+                        t("dialog_warning", lang=lang),
+                        t("err_unsupported_archive_format", lang=lang),
+                    )
+                    if hasattr(self, "lbl_status"):
+                        self.lbl_status.configure(text=t("err_unsupported_archive_format", lang=lang))
+                else:
+                    messagebox.showerror(
+                        t("dialog_error", lang=lang),
+                        t("err_open_archive_failed", lang=lang, err=payload),
+                    )
+
+            self._safe_after(0, _apply)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _load_archive_for_extract(self, path: str, password: str | None = None, preloaded_entries: list | None = None):
         try:
@@ -2081,22 +2124,8 @@ class Zipper9App(ctk.CTk):
                 try:
                     entries = list_archive_entries(path, password=pwd)
                 except PermissionError:
-                    # 파일명 암호화된 아카이브: 사용자에게 비밀번호 입력 팝업 표출
-                    dialog = ctk.CTkInputDialog(
-                        title=t("dialog_pwd_required", lang=lang),
-                        text=t("dialog_pwd_required_msg", lang=lang, name=os.path.basename(path)),
-                    )
-                    user_pwd = dialog.get_input()
-                    if user_pwd:
-                        if hasattr(self, "entry_extract_password"):
-                            self.entry_extract_password.delete(0, "end")
-                            self.entry_extract_password.insert(0, user_pwd)
-                        return self._load_archive_for_extract(path, password=user_pwd)
-                    else:
-                        self.lbl_status.configure(
-                            text=t("status_pwd_cancelled", lang=lang, name=os.path.basename(path))
-                        )
-                        return
+                    self._handle_encrypted_archive_prompt(path, reload_async=False)
+                    return
                 except (ValueError, RuntimeError):
                     messagebox.showwarning(
                         t("dialog_warning", lang=lang),
@@ -2134,7 +2163,7 @@ class Zipper9App(ctk.CTk):
         """압축 해제 탭: 로드된 아카이브 메트릭 및 파일 목록 미리보기 렌더링 (다국어 지원)"""
         path = getattr(self, "selected_archive_for_extract", "")
         entries = getattr(self, "archive_entries", [])
-        if not path or not entries:
+        if not path or entries is None:
             return
 
         lang = getattr(self, "current_lang", "KO")
@@ -2284,14 +2313,30 @@ class Zipper9App(ctk.CTk):
         prog_frame = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
         prog_frame.pack(fill="x", side="bottom", padx=20, pady=(4, 14))
 
+        status_row = ctk.CTkFrame(prog_frame, fg_color="transparent")
+        status_row.pack(fill="x", padx=4, pady=(2, 2))
+
         self.lbl_status = ctk.CTkLabel(
-            prog_frame,
+            status_row,
             text=t("status_ready"),
             anchor="w",
             font=ctk.CTkFont(size=11),
             text_color=("#495057", "gray75"),
         )
-        self.lbl_status.pack(fill="x", padx=4, pady=(2, 2))
+        self.lbl_status.pack(side="left", fill="x", expand=True)
+
+        self.btn_cancel_op = ctk.CTkButton(
+            status_row,
+            text=t("btn_cancel_op"),
+            width=72,
+            height=22,
+            corner_radius=6,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            fg_color=("#ff6b6b", "#e03131"),
+            hover_color=("#fa5252", "#c92a2a"),
+            text_color="#ffffff",
+            command=self._cancel_active_operation,
+        )
 
         self.progress_bar = ctk.CTkProgressBar(
             prog_frame,
@@ -2301,6 +2346,29 @@ class Zipper9App(ctk.CTk):
         )
         self.progress_bar.set(0.0)
         self.progress_bar.pack(fill="x", padx=4, pady=(2, 4))
+
+    def _set_busy_ui(self, busy: bool):
+        """작업 실행 중 중복 실행 버튼 잠금 및 취소 버튼 노출 제어"""
+        btn_state = "disabled" if busy else "normal"
+        for attr in ("btn_compress_start", "btn_compress_custom_loc", "btn_extract_start", "btn_extract_custom"):
+            btn = getattr(self, attr, None)
+            if btn is not None and btn.winfo_exists():
+                btn.configure(state=btn_state)
+        cancel_btn = getattr(self, "btn_cancel_op", None)
+        if cancel_btn is not None and cancel_btn.winfo_exists():
+            if busy:
+                cancel_btn.configure(state="normal")
+                cancel_btn.pack(side="right", padx=(8, 0))
+            else:
+                cancel_btn.pack_forget()
+
+    def _cancel_active_operation(self):
+        """실행 중인 압축/해제 워커 작업 즉시 중단"""
+        if hasattr(self, "worker") and self.worker.is_busy():
+            self.worker.cancel()
+        cancel_btn = getattr(self, "btn_cancel_op", None)
+        if cancel_btn is not None and cancel_btn.winfo_exists():
+            cancel_btn.configure(state="disabled")
 
     def save_current_settings(self):
         """현재 UI 상태를 사용자 설정으로 저장 (High-DPI 배율 보정)"""
@@ -2469,7 +2537,7 @@ class Zipper9App(ctk.CTk):
             self.btn_reselect.configure(text=t("btn_reselect_archive", lang=lang))
 
         # 로드된 아카이브가 있으면 메트릭 및 미리보기 전체를 새 언어로 재렌더링
-        if getattr(self, "selected_archive_for_extract", None) and getattr(self, "archive_entries", None):
+        if getattr(self, "selected_archive_for_extract", None) and getattr(self, "archive_entries", None) is not None:
             self._render_extract_loaded_view()
         else:
             if hasattr(self, "lbl_extract_target_info"):
@@ -2493,11 +2561,35 @@ class Zipper9App(ctk.CTk):
 
         # 8. 소스 목록 및 하단 상태바
         self._update_sources_view()
+        if hasattr(self, "btn_cancel_op"):
+            self.btn_cancel_op.configure(text=t("btn_cancel_op", lang=lang))
         if hasattr(self, "lbl_status") and not self.worker.is_busy():
             self.lbl_status.configure(text=t("status_ready", lang=lang))
 
+    def _cancel_pending_after_callbacks(self):
+        """창 파괴 전 대기 중인 after() 예약 타이머를 모두 안전하게 취소합니다."""
+        self._is_destroyed = True
+        poll_id = getattr(self, "_poll_after_id", None)
+        if poll_id:
+            try:
+                self.after_cancel(poll_id)
+            except Exception:
+                pass
+            self._poll_after_id = None
+        for aid in getattr(self, "_pending_after_ids", []):
+            try:
+                self.after_cancel(aid)
+            except Exception:
+                pass
+        if hasattr(self, "_pending_after_ids"):
+            self._pending_after_ids.clear()
+
+    def destroy(self):
+        self._cancel_pending_after_callbacks()
+        super().destroy()
+
     def _on_window_close(self):
-        """창 종료 시 진행 중 작업 안전 취소 및 현재 설정 저장 후 파괴"""
+        """창 종료 시 대기 타이머 및 진행 중 작업 안전 취소 후 파괴"""
         if hasattr(self, "worker") and self.worker.is_busy():
             self.worker.cancel()
         self.save_current_settings()
@@ -2637,7 +2729,7 @@ class Zipper9App(ctk.CTk):
 
             if latest_ver:
                 has_newer = self._is_newer_version(latest_ver, APP_VERSION)
-                self.after(0, self._apply_update_ui, has_newer, latest_ver)
+                self._safe_after(0, self._apply_update_ui, has_newer, latest_ver)
         except Exception:
             # 오프라인, 방화벽, 또는 API 에러 시 조용히 무시 (Silent Fallback)
             pass
@@ -2686,6 +2778,8 @@ class Zipper9App(ctk.CTk):
     # 압축 / 압축 해제 실행
     # =========================================================================
     def _start_compression(self, force_prompt: bool = False):
+        if self.worker.is_busy():
+            return
         if not self.selected_sources:
             messagebox.showwarning(t("dialog_warning"), t("err_no_source"))
             return
@@ -2750,6 +2844,23 @@ class Zipper9App(ctk.CTk):
             fmt_type = "zip"
             zip_method = "zstd"
 
+        # 암호, 분할 압축 및 무결성 검사 옵션 사전 검증 (상태바/저장 다이얼로그 변경 전)
+        pwd_val = self.entry_password.get().strip() or None if hasattr(self, "entry_password") else None
+        split_val = parse_split_size(self.combo_split.get()) if hasattr(self, "combo_split") else None
+        encrypt_hdr = bool(self.chk_encrypt_header.get()) if hasattr(self, "chk_encrypt_header") else False
+        verify_integ = bool(self.chk_verify_integrity.get()) if hasattr(self, "chk_verify_integrity") else False
+
+        if pwd_val and fmt_type not in ("zip", "7z"):
+            messagebox.showinfo(t("dialog_info", lang=lang), t("msg_format_no_password", lang=lang, fmt=fmt_type.upper()))
+            if hasattr(self, "entry_password"):
+                self.entry_password.delete(0, "end")
+            return
+        if split_val and fmt_type in ("iso", "tar.lz4"):
+            messagebox.showinfo(t("dialog_info", lang=lang), t("msg_format_no_split", lang=lang, fmt=fmt_type.upper()))
+            if hasattr(self, "combo_split"):
+                self.combo_split.set(t("split_preset_none", lang=lang))
+            return
+
         parent_dirs = set(os.path.dirname(os.path.abspath(p)) for p in self.selected_sources)
 
         if len(self.selected_sources) == 1:
@@ -2807,6 +2918,7 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=status_text)
 
         def on_finish(msg):
+            self._set_busy_ui(False)
             self.progress_bar.set(1.0)
             self.lbl_status.configure(text=msg)
             messagebox.showinfo(
@@ -2821,27 +2933,11 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=f"{t('status_ready')} - {msg}")
 
         def on_error(err):
+            self._set_busy_ui(False)
             self.lbl_status.configure(text=f"{t('dialog_error')}: {err}")
             messagebox.showerror(t("dialog_error"), t("err_compress_failed", err=err))
 
-        # 암호, 분할 압축 및 무결성 검사 옵션 취득
-        pwd_val = self.entry_password.get().strip() or None if hasattr(self, "entry_password") else None
-        split_val = parse_split_size(self.combo_split.get()) if hasattr(self, "combo_split") else None
-        encrypt_hdr = bool(self.chk_encrypt_header.get()) if hasattr(self, "chk_encrypt_header") else False
-        verify_integ = bool(self.chk_verify_integrity.get()) if hasattr(self, "chk_verify_integrity") else False
-
-        if fmt_type == "iso":
-            if pwd_val:
-                messagebox.showinfo(t("dialog_info"), t("msg_iso_no_password"))
-                pwd_val = None
-                if hasattr(self, "entry_password"):
-                    self.entry_password.delete(0, "end")
-            if split_val:
-                messagebox.showinfo(t("dialog_info"), t("msg_iso_no_split"))
-                split_val = None
-                if hasattr(self, "combo_split"):
-                    self.combo_split.set(t("split_preset_none"))
-
+        self._set_busy_ui(True)
         self.worker.compress_async(
             source_paths=self.selected_sources,
             output_archive_path=out_path,
@@ -2852,12 +2948,14 @@ class Zipper9App(ctk.CTk):
             split_size=split_val,
             encrypt_filenames=encrypt_hdr,
             verify_integrity=verify_integ,
-            on_progress=lambda info: self.after(0, lambda: on_progress(info)),
-            on_finish=lambda msg: self.after(0, lambda: on_finish(msg)),
-            on_error=lambda err: self.after(0, lambda: on_error(err)),
+            on_progress=lambda info: self._safe_after(0, lambda i=info: on_progress(i)),
+            on_finish=lambda msg: self._safe_after(0, lambda m=msg: on_finish(m)),
+            on_error=lambda err: self._safe_after(0, lambda e=err: on_error(e)),
         )
 
     def _start_extraction(self, force_prompt: bool = False, retry_password: str | None = None):
+        if self.worker.is_busy():
+            return
         if not self.selected_archive_for_extract:
             messagebox.showwarning(t("dialog_warning"), t("warn_select_archive_first"))
             return
@@ -2959,6 +3057,7 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=status_text)
 
         def on_finish(msg):
+            self._set_busy_ui(False)
             self.progress_bar.set(1.0)
             self.lbl_status.configure(text=msg)
             open_folder = messagebox.askyesno(
@@ -2971,20 +3070,28 @@ class Zipper9App(ctk.CTk):
                     target_norm = os.path.normpath(target_open)
                     if sys.platform == "win32":
                         try:
-                            import ctypes
                             ctypes.windll.user32.AllowSetForegroundWindow(-1)
                         except Exception:
                             pass
-                    if os.path.isfile(target_norm):
-                        subprocess.Popen(["explorer.exe", f"/select,{target_norm}"])
+                        if os.path.isfile(target_norm):
+                            subprocess.Popen(["explorer.exe", f"/select,{target_norm}"])
+                        else:
+                            subprocess.Popen(["explorer.exe", target_norm])
+                    elif sys.platform == "darwin":
+                        if os.path.isfile(target_norm):
+                            subprocess.Popen(["open", "-R", target_norm])
+                        else:
+                            subprocess.Popen(["open", target_norm])
                     else:
-                        subprocess.Popen(["explorer.exe", target_norm])
+                        open_dir = os.path.dirname(target_norm) if os.path.isfile(target_norm) else target_norm
+                        subprocess.Popen(["xdg-open", open_dir])
                 except Exception as e:
-                    print(f"탐색기 열기 실패: {e}")
-                    try:
-                        os.startfile(target_open)
-                    except Exception:
-                        pass
+                    print(f"폴더 열기 실패: {e}")
+                    if sys.platform == "win32":
+                        try:
+                            os.startfile(target_open)
+                        except Exception:
+                            pass
                 try:
                     self.lower()
                 except Exception:
@@ -2996,8 +3103,15 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=f"{t('status_ready')} - {msg}")
 
         def on_error(err):
+            self._set_busy_ui(False)
             err_str = str(err)
             lower_err = err_str.lower()
+            if err_str.startswith("UNSAFE_ARCHIVE_PATH:"):
+                bad_path = err_str.rsplit(": ", 1)[-1].strip()
+                msg_text = t("err_unsafe_archive_path", path=bad_path)
+                self.lbl_status.configure(text=msg_text)
+                messagebox.showerror(t("dialog_error"), msg_text)
+                return
             if (
                 "password_required" in lower_err
                 or "wrong password" in lower_err
@@ -3029,13 +3143,14 @@ class Zipper9App(ctk.CTk):
             self.lbl_status.configure(text=f"{t('dialog_error')}: {err}")
             messagebox.showerror(t("dialog_error"), t("err_extract_failed", err=err))
 
+        self._set_busy_ui(True)
         self.worker.extract_async(
             archive_path=self.selected_archive_for_extract,
             output_dir=out_dir,
             password=pwd,
-            on_progress=lambda info: self.after(0, lambda: on_progress(info)),
-            on_finish=lambda msg: self.after(0, lambda: on_finish(msg)),
-            on_error=lambda err: self.after(0, lambda: on_error(err)),
+            on_progress=lambda info: self._safe_after(0, lambda i=info: on_progress(i)),
+            on_finish=lambda msg: self._safe_after(0, lambda m=msg: on_finish(m)),
+            on_error=lambda err: self._safe_after(0, lambda e=err: on_error(e)),
         )
 
 
@@ -3073,9 +3188,11 @@ def main():
         first_arg = args[0]
         if os.path.exists(first_arg):
             if is_archive_file(first_arg):
-                app._load_archive_for_extract(first_arg)
+                app._load_archive_for_extract_async(first_arg)
             else:
-                app.source_items.append(os.path.abspath(first_arg))
+                abs_first = os.path.abspath(first_arg)
+                if abs_first not in app.selected_sources:
+                    app.selected_sources.append(abs_first)
                 app._update_sources_view()
 
     app.mainloop()

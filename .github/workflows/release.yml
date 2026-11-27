@@ -103,9 +103,9 @@ jobs:
 
       - name: Package Debian (.deb) & Portable Archive (.tar.gz)
         run: |
-          VER="${{ github.ref_name }}"
-          VER="${VER#v}"
-          if [ -z "$VER" ]; then VER="1.0.0"; fi
+          RAW_VER="${{ github.ref_name }}"
+          VER="${RAW_VER#v}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+(\.[0-9]+)*'; then VER="1.0.1-dev"; fi
           ARCH="${{ matrix.arch }}"
           TAR_ARCH="${{ matrix.tar_arch }}"
           PKG="zipper9_${VER}_${ARCH}"
@@ -197,7 +197,9 @@ jobs:
             --windowed \
             --noconfirm \
             --add-data="assets:assets" \
-            --hidden-import="customtkinter" \
+            --collect-all="customtkinter" \
+            --collect-all="zipper9_ui" \
+            --collect-all="pycdlib" \
             --hidden-import="darkdetect" \
             main.py
 
@@ -215,7 +217,7 @@ jobs:
             --hide-extension "zipper9.app" \
             --app-drop-link 425 120 \
             "zipper9-$VER-macos.dmg" \
-            "dist/zipper9.app" || true
+            "dist/zipper9.app"
 
       - name: Upload macOS Artifact
         uses: actions/upload-artifact@v4

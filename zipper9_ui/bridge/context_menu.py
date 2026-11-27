@@ -52,11 +52,6 @@ def find_modern_msix_path() -> Optional[str]:
         if os.path.isfile(cand2):
             return cand2
 
-    # 프로젝트 개발 루트 기준
-    dev_path = r"D:\mirror\dev\MyPython\in_service\zipper9\tools\zipper9_shell.msix"
-    if os.path.isfile(dev_path):
-        return dev_path
-
     return None
 
 
@@ -99,10 +94,9 @@ def is_modern_package_registered() -> bool:
         return False
 
 
-def register_modern_package() -> bool:
+def register_modern_package(already_checked_unregistered: bool = False) -> bool:
     """Windows 11 모던 1단계 패키지 등록"""
-    # 이미 등록되어 있으면 패키징 불필요 (0ms 즉시 통과)
-    if is_modern_package_registered():
+    if not already_checked_unregistered and is_modern_package_registered():
         return True
 
     msix = find_modern_msix_path()
@@ -271,13 +265,16 @@ def register_context_menu(custom_exe_path: Optional[str] = None) -> bool:
         except Exception:
             pass
 
-    # 1. Windows 11 모던 패키지 등록 시도 (반디집과 동일한 1단계 최상위 메뉴)
-    register_modern_package()
+    # 1. Windows 11 모던 패키지 등록 여부 1회 확인 후 미등록 시 등록 시도
+    modern_active = is_modern_package_registered()
+    if not modern_active:
+        if register_modern_package(already_checked_unregistered=True):
+            modern_active = is_modern_package_registered()
 
     # 2. Windows 11 모던 패키지가 실제로 활성화된 경우:
     # 모던 COM 셸(zipper9_shell.dll)이 1단계 모던 메뉴와 2단계 '추가 옵션 표시'(클래식 메뉴) 양쪽을 모두 전담하므로,
     # 정적 레지스트리 키는 중복 노출(2개 표출) 방지를 위해 등록하지 않고 기존 키를 삭제/정리합니다.
-    if is_modern_package_registered():
+    if modern_active:
         _cleanup_legacy_registry_keys()
         refresh_shell()
         return True

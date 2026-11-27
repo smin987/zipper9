@@ -896,6 +896,34 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "KO": "lz4 엔진이 없습니다.",
         "EN": "lz4 engine not found.",
     },
+    "msg_format_no_password": {
+        "KO": "{fmt} 포맷은 비밀번호 암호화를 지원하지 않습니다.\n암호 설정을 해제했습니다. 옵션을 확인한 후 다시 압축해 주세요.",
+        "EN": "{fmt} format does not support password encryption.\nPassword has been cleared. Please review options and try again.",
+    },
+    "msg_format_no_split": {
+        "KO": "{fmt} 포맷은 분할 압축을 지원하지 않습니다.\n분할 설정을 해제했습니다. 옵션을 확인한 후 다시 압축해 주세요.",
+        "EN": "{fmt} format does not support volume splitting.\nSplit setting has been cleared. Please review options and try again.",
+    },
+    "status_loading_archive": {
+        "KO": "⏳ 아카이브 목록을 불러오는 중: {name}...",
+        "EN": "⏳ Loading archive contents: {name}...",
+    },
+    "err_pwd_not_supported": {
+        "KO": "{fmt} 포맷은 비밀번호 암호화를 지원하지 않습니다. ZIP 또는 7z 포맷을 사용해 주세요.",
+        "EN": "{fmt} format does not support password encryption. Please use ZIP or 7z.",
+    },
+    "err_split_not_supported": {
+        "KO": "{fmt} 포맷은 분할 압축을 지원하지 않습니다.",
+        "EN": "{fmt} format does not support split volumes.",
+    },
+    "err_unsafe_archive_path": {
+        "KO": "보안상 허용되지 않는 경로 탈출 엔트리가 포함되어 있어 작업을 중단했습니다: {path}",
+        "EN": "Blocked archive containing unsafe path traversal entry: {path}",
+    },
+    "btn_cancel_op": {
+        "KO": "⏹ 중단",
+        "EN": "⏹ Cancel",
+    },
 }
 
 

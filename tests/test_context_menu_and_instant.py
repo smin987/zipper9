@@ -7,6 +7,7 @@
 
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -31,6 +32,7 @@ class TestContextMenuAndInstant(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows 레지스트리 전용 테스트")
     @patch("zipper9_ui.bridge.context_menu.is_modern_package_registered", return_value=False)
     @patch("zipper9_ui.bridge.context_menu.register_modern_package", return_value=True)
     @patch("zipper9_ui.bridge.context_menu.unregister_modern_package", return_value=True)

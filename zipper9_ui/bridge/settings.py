@@ -7,7 +7,11 @@ JSON 파일로 영구 저장하여 다음 실행 시 완벽히 복원합니다.
 import json
 import os
 import sys
+import tempfile
+import threading
 from typing import Any, Dict
+
+_SETTINGS_LOCK = threading.Lock()
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "theme": "Dark",
@@ -36,11 +40,12 @@ def get_settings_file_path() -> str:
     if os.path.isfile(portable_path):
         return portable_path
 
-    # 2. 기본값: %APPDATA%\zipper9\settings.json
-    app_data = os.environ.get("APPDATA")
-    if not app_data:
-        app_data = os.path.expanduser("~")
-    conf_dir = os.path.join(app_data, "zipper9")
+    # 2. OS 표준 사용자 설정 경로 폴백
+    if sys.platform == "win32":
+        conf_root = os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        conf_root = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    conf_dir = os.path.join(conf_root, "zipper9")
     try:
         os.makedirs(conf_dir, exist_ok=True)
         return os.path.join(conf_dir, "settings.json")
@@ -51,37 +56,46 @@ def get_settings_file_path() -> str:
 def load_settings() -> Dict[str, Any]:
     """저장된 설정을 로드합니다. 파일이 없거나 오류 발생 시 기본값을 반환합니다."""
     settings = dict(DEFAULT_SETTINGS)
-    path = get_settings_file_path()
+    with _SETTINGS_LOCK:
+        path = get_settings_file_path()
+        if not os.path.isfile(path):
+            return settings
 
-    if not os.path.isfile(path):
-        return settings
-
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-            if isinstance(data, dict):
-                # 구버전의 지나치게 큰 900x700 기본값 마이그레이션
-                if data.get("window_geometry") == "900x700":
-                    data["window_geometry"] = "780x560"
-                settings.update(data)
-    except Exception as e:
-        print(f"[설정 로드 경고] {e}")
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    # 구버전의 지나치게 큰 900x700 기본값 마이그레이션
+                    if data.get("window_geometry") == "900x700":
+                        data["window_geometry"] = "780x560"
+                    settings.update(data)
+        except Exception as e:
+            print(f"[설정 로드 경고] {e}")
 
     return settings
 
 
 def save_settings(settings: Dict[str, Any]) -> bool:
-    """설정을 JSON 파일로 안전하게 저장합니다."""
-    path = get_settings_file_path()
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp_path = path + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(settings, f, ensure_ascii=False, indent=2)
-        if os.path.exists(path):
-            os.remove(path)
-        os.rename(tmp_path, path)
-        return True
-    except Exception as e:
-        print(f"[설정 저장 실패] {e}")
-        return False
+    """설정을 JSON 파일로 스레드 안전하게 원자적으로 저장합니다."""
+    with _SETTINGS_LOCK:
+        path = os.path.abspath(get_settings_file_path())
+        target_dir = os.path.dirname(path)
+        tmp_path = None
+        try:
+            os.makedirs(target_dir, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".zipper9_settings_", suffix=".tmp", dir=target_dir)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(settings, f, ensure_ascii=False, indent=2)
+                f.flush()
+            os.replace(tmp_path, path)
+            tmp_path = None
+            return True
+        except Exception as e:
+            print(f"[설정 저장 실패] {e}")
+            return False
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass

@@ -12,6 +12,7 @@
 
 import os
 import subprocess
+import tarfile
 import threading
 import time
 from typing import Callable, List, Optional, Set
@@ -21,6 +22,7 @@ from zipper9_ui.bridge.archive_lister import (
     list_alz_entries as _list_alz_entries,
     list_archive_entries,
 )
+from zipper9_ui.bridge.archive_utils import validate_archive_entries_safe
 from zipper9_ui.bridge.binaries import (
     LZ4_PATH,
     SEVEN_ZIP_PATH,
@@ -166,6 +168,12 @@ class CompressionWorker:
         self._cancelled = False
         start_time = time.time()
         fmt = format_type.lower()
+
+        if password and fmt not in ("zip", "7z"):
+            raise ValueError(t("err_pwd_not_supported", fmt=fmt.upper()))
+        if split_size and fmt in ("iso", "tar.lz4"):
+            raise ValueError(t("err_split_not_supported", fmt=fmt.upper()))
+
         if fmt == "7z":
             lvl = level if level is not None else 5
             self._compress_7z_native(
@@ -303,6 +311,19 @@ class CompressionWorker:
             set(os.listdir(output_dir)) if os.path.isdir(output_dir) else set()
         )
 
+        # 압축 해제 전 Zip-Slip 등 위험 엔트리 사전 차단
+        # (.tar.lz4 / .lz4 / 복합 TAR은 temp_tar 생성 직후 1회만 압축 해제와 검사를 함께 수행)
+        is_lz4_family = lower_name.endswith(".lz4") or lower_name.endswith(".tar.lz4")
+        is_compound_tar = any(lower_name.endswith(ext) for ext in compound_tar_exts)
+        if not is_lz4_family and not is_compound_tar:
+            entries = None
+            try:
+                entries = list_archive_entries(archive_path, password=password)
+            except Exception:
+                entries = None
+            if entries:
+                validate_archive_entries_safe(entries, output_dir)
+
         try:
             if lower_name.endswith(".alz"):
                 self._extract_alz_native(archive_path, output_dir, on_progress, start_time, password=password)
@@ -420,6 +441,20 @@ class CompressionWorker:
         self._thread.start()
 
     # --- 1. 네이티브 ZIP 압축 (-mmt=on) ---
+    @staticmethod
+    def _remove_existing_output(abs_output_path: str, remove_split_volumes: bool = False) -> None:
+        """기존 아카이브(및 분할 볼륨)가 존재할 경우 삭제하여 7z 'a' 병합(append)을 방지합니다."""
+        if os.path.isfile(abs_output_path):
+            os.remove(abs_output_path)
+        if remove_split_volumes:
+            idx = 1
+            while True:
+                part_path = f"{abs_output_path}.{idx:03d}"
+                if not os.path.isfile(part_path):
+                    break
+                os.remove(part_path)
+                idx += 1
+
     def _compress_zip_native(
         self,
         source_paths: List[str],
@@ -435,6 +470,7 @@ class CompressionWorker:
 
         base_dir, target_paths = _prepare_archive_sources(source_paths)
         abs_output_path = os.path.abspath(output_zip_path)
+        self._remove_existing_output(abs_output_path, remove_split_volumes=bool(split_size))
 
         mx_flag = "-mx=0" if zip_method == "store" else "-mx=5"
         cmd = [
@@ -476,6 +512,7 @@ class CompressionWorker:
 
         base_dir, target_paths = _prepare_archive_sources(source_paths)
         abs_output_path = os.path.abspath(output_path)
+        self._remove_existing_output(abs_output_path, remove_split_volumes=bool(split_size))
 
         cmd = [
             SEVEN_ZIP_PATH,
@@ -542,6 +579,7 @@ class CompressionWorker:
 
         base_dir, target_paths = _prepare_archive_sources(source_paths)
         abs_output_path = os.path.abspath(output_path)
+        self._remove_existing_output(abs_output_path, remove_split_volumes=bool(split_size))
 
         # 순수 tar 포맷인 경우
         if fmt == "tar":
@@ -555,8 +593,6 @@ class CompressionWorker:
                 "-bsp1",
                 "-bso0",
             ]
-            if password:
-                cmd.append(f"-p{password}")
             if split_size:
                 cmd.append(f"-v{split_size}")
             with temp_listfile(target_paths) as list_path:
@@ -597,8 +633,6 @@ class CompressionWorker:
                 "-bsp1",
                 "-bso0",
             ]
-            if password:
-                cmd_compress.append(f"-p{password}")
             if split_size:
                 cmd_compress.append(f"-v{split_size}")
 
@@ -614,6 +648,7 @@ class CompressionWorker:
 
         base_dir, target_paths = _prepare_archive_sources(source_paths)
         abs_output_path = os.path.abspath(output_path)
+        self._remove_existing_output(abs_output_path)
 
         with temp_filepath("zipper9_lz4_", ".tar") as temp_tar:
             # 1단계: C++ 네이티브 초고속 TAR 생성
@@ -675,6 +710,22 @@ class CompressionWorker:
             is_cancelled=lambda: self._cancelled,
         )
 
+    def _validate_and_extract_temp_tar(
+        self,
+        temp_tar: str,
+        output_dir: str,
+        on_progress,
+        start_time: float,
+        password: Optional[str] = None,
+        require_tar: bool = True,
+    ) -> None:
+        """1차 해제된 temp_tar 내부 엔트리(Zip-Slip 등)를 1회 검증한 뒤 최종 해제합니다."""
+        if require_tar or tarfile.is_tarfile(temp_tar):
+            entries = list_archive_entries(temp_tar)
+            if entries:
+                validate_archive_entries_safe(entries, output_dir)
+        self._extract_via_7z(temp_tar, output_dir, on_progress, start_time, password=password)
+
     # --- 5. 네이티브 TAR.LZ4 해제 ---
     def _extract_tar_lz4_native(self, archive_path: str, output_dir: str, on_progress, start_time: float, password: Optional[str] = None):
         if not LZ4_PATH:
@@ -699,7 +750,14 @@ class CompressionWorker:
             if returncode != 0:
                 raise RuntimeError(t("err_lz4_extract_failed", detail=err_msg))
 
-            self._extract_via_7z(temp_tar, output_dir, on_progress, start_time, password=password)
+            self._validate_and_extract_temp_tar(
+                temp_tar,
+                output_dir,
+                on_progress,
+                start_time,
+                password=password,
+                require_tar=archive_path.lower().endswith(".tar.lz4"),
+            )
 
     # --- 6. 복합 TAR 아카이브 (.tar.gz, .tar.xz, .tar.bz2) 완전 해제 ---
     def _extract_compound_tar_native(self, archive_path: str, output_dir: str, on_progress, start_time: float, password: Optional[str] = None):
@@ -735,7 +793,14 @@ class CompressionWorker:
                     raise PermissionError(f"PASSWORD_REQUIRED: {err_msg}")
                 raise RuntimeError(t("err_stream_extract_failed", detail=err_msg))
 
-            self._extract_via_7z(temp_tar, output_dir, on_progress, start_time, password=password)
+            self._validate_and_extract_temp_tar(
+                temp_tar,
+                output_dir,
+                on_progress,
+                start_time,
+                password=password,
+                require_tar=True,
+            )
 
     # --- 공통 네이티브 실행 및 진행률 파서 위임 ---
     def _execute_with_progress(self, cmd: List[str], on_progress, start_time: float, default_title: str, cwd: Optional[str] = None):
