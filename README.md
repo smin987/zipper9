@@ -198,6 +198,12 @@ Get-AppxPackage *zipper9* | Remove-AppxPackage -ErrorAction SilentlyContinue; Re
 
 > *💡 On macOS and Linux, this issue does not occur as the OS automatically cleans up associations upon moving `zipper9.app` to Trash or uninstalling via `apt remove`.*
 
+### Q. How do I extract a `.tar.zst` file I created?
+**A.** `.tar.zst` is a two-layer format (TAR + Zstandard). Inside zipper9 it opens in one step. With a standalone tool (e.g., bare 7-Zip) you need two steps: first decompress the `.zst` layer (`7z x file.tar.zst` → `file.tar`), then extract the tar (`7z x file.tar`).
+
+### Q. What Python version does zipper9 require when building from source?
+**A.** **Python 3.14 or newer** (3.15 recommended). Earlier versions cannot create Zstandard ZIP archives (`zipfile.ZIP_ZSTANDARD` was added in 3.14). Binary releases ship with a bundled runtime — no Python install required.
+
 ---
 
 ## 💖 Support & Sponsorship

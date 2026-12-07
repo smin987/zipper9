@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import threading
 import time
 import zipfile
@@ -356,10 +357,10 @@ class CompressionWorker:
         # (.tar.lz4 / .lz4 / 복합 TAR은 temp_tar 생성 직후 1회만 압축 해제와 검사를 함께 수행)
         is_lz4_family = lower_name.endswith(".lz4") or lower_name.endswith(".tar.lz4")
         is_compound_tar = any(lower_name.endswith(ext) for ext in compound_tar_exts)
+        entries = None
 
         try:
             if not is_lz4_family and not is_compound_tar:
-                entries = None
                 try:
                     entries = list_archive_entries(archive_path, password=password)
                 except PermissionError:
@@ -369,11 +370,21 @@ class CompressionWorker:
                     validate_archive_entries_safe(entries, output_dir)
 
             if lower_name.endswith(".alz"):
-                self._extract_alz_native(archive_path, output_dir, on_progress, start_time, password=password)
+                # ALZ는 엔트리 사전 검증 수단이 없으므로 샌드박스에서 해제한 뒤 무해함을 검증하고 이동합니다.
+                self._extract_sandboxed(
+                    output_dir,
+                    lambda sd: self._extract_alz_native(archive_path, sd, on_progress, start_time, password=password),
+                )
             elif lower_name.endswith(".tar.lz4") or lower_name.endswith(".lz4"):
                 self._extract_tar_lz4_native(archive_path, output_dir, on_progress, start_time, password=password)
             elif any(lower_name.endswith(ext) for ext in compound_tar_exts):
                 self._extract_compound_tar_native(archive_path, output_dir, on_progress, start_time, password=password)
+            elif entries is None and password:
+                # 헤더 암호화 등으로 사전 검증 불가 → 샌드박스에서 해제 후 검증·이동 (Zip-Slip 방어)
+                self._extract_sandboxed(
+                    output_dir,
+                    lambda sd: self._extract_via_7z(archive_path, sd, on_progress, start_time, password=password),
+                )
             else:
                 self._extract_via_7z(archive_path, output_dir, on_progress, start_time, password=password)
         except Exception as e:
@@ -1056,6 +1067,56 @@ class CompressionWorker:
         )
 
     # --- 공통 네이티브 해제 ---
+    def _extract_sandboxed(self, output_dir: str, extract_fn) -> None:
+        """압축 해제를 샌드박스(임시 하위 디렉터리)에서 수행 → 경로 탈출 검증 → output_dir로 이동.
+
+        암호화 아카이브처럼 엔트리 사전 검증이 불가능한 경우에만 사용합니다.
+        샌드박스 내 모든 항목(심볼릭 링크 포함)이 샌드박스 내부에 머무는지 검증한 뒤에만 이동합니다.
+        """
+        abs_out = os.path.abspath(output_dir)
+        os.makedirs(abs_out, exist_ok=True)
+        try:
+            sandbox = tempfile.mkdtemp(prefix=".zipper9_extract_", dir=abs_out)
+        except OSError:
+            sandbox = None
+        if sandbox is None:
+            # 출력 디렉터리의 상위에도 쓰면 안 되므로, 검증 불가 시 그냥 진행하지 않고 실패시킨다.
+            raise RuntimeError(t("err_extract_sandbox_failed"))
+        try:
+            extract_fn(sandbox)
+            self._verify_tree_within(sandbox)
+            self._merge_sandbox_into(sandbox, abs_out)
+        finally:
+            shutil.rmtree(sandbox, ignore_errors=True)
+
+    @staticmethod
+    def _verify_tree_within(sandbox: str) -> None:
+        sb = os.path.realpath(sandbox)
+        for root, dirs, files in os.walk(sb):
+            for name in dirs + files:
+                full = os.path.join(root, name)
+                real = os.path.realpath(full)
+                if real != sb and os.path.commonpath([sb, real]) != sb:
+                    raise ValueError(f"UNSAFE_ARCHIVE_PATH: 샌드박스 이탈 경로가 감지되었습니다: {name}")
+
+    @staticmethod
+    def _merge_sandbox_into(sandbox: str, abs_out: str) -> None:
+        """샌드박스 내용을 output_dir로 이동. 기존 항목은 덮어쓴다(7z -y 동작과 동일)."""
+        for name in os.listdir(sandbox):
+            src = os.path.join(sandbox, name)
+            dst = os.path.join(abs_out, name)
+            if os.path.isdir(src) and not os.path.islink(src) and os.path.isdir(dst) and not os.path.islink(dst):
+                # 디렉터리는 병합
+                shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=True)
+                shutil.rmtree(src)
+                continue
+            # 파일/심링크/타입 충돌: 기존 항목 제거 후 이동
+            if os.path.islink(dst) or os.path.isfile(dst):
+                os.remove(dst)
+            elif os.path.isdir(dst):
+                shutil.rmtree(dst)
+            shutil.move(src, dst)
+
     def _extract_via_7z(
         self,
         archive_path: str,

@@ -199,6 +199,12 @@ Get-AppxPackage *zipper9* | Remove-AppxPackage -ErrorAction SilentlyContinue; Re
 
 > *💡 macOS와 Linux 환경은 앱(`zipper9.app`)을 휴지통에 넣거나 패키지(`apt remove`) 삭제 시 운영체제가 잔재를 자동으로 정리하므로 해당되지 않습니다.*
 
+### Q. 직접 만든 `.tar.zst` 파일은 어떻게 풀나요?
+**A.** `.tar.zst`는 TAR + Zstandard 2단계 포맷입니다. zipper9에서는 한 번에 해제됩니다. 외부 도구(예: 단독 7-Zip)만 쓰는 경우 2단계가 필요합니다: 먼저 `.zst` 해제(`7z x file.tar.zst` → `file.tar`) 후, tar 해제(`7z x file.tar`).
+
+### Q. 소스에서 빌드하려면 Python 버전이 어떻게 되나요?
+**A.** **Python 3.14 이상** (3.15 권장). 이전 버전에서는 Zstandard ZIP(`zipfile.ZIP_ZSTANDARD`, 3.14 도입)을 생성할 수 없습니다. 바이너리 배포판은 자체 런타임을 포함하므로 Python 설치가 필요 없습니다.
+
 ---
 
 ## 💖 개발자 후원하기 (Sponsor)

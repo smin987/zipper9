@@ -29,6 +29,15 @@
 프로세스 생성 감사(4688)가 활성화된 엔터프라이즈 환경에서는 비밀번호가 감사 로그에
 남을 수 있으므로, 해당 환경에서는 민감 아카이브를 피하거나 OS 수준 통제를 적용할 것.
 
+## 아카이브 해제 샌드박스 (2026-12-07)
+
+비밀번호 암호화(헤더 암호) 아카이브는 해제 전에 엔트리 목록을 검증할 수 없다.
+이에 따라 **사전 검증이 불가능한 경로(ALZ 포함)는 출력 폴더 내 임시 샌드박스(`.zipper9_extract_*`)에 먼저 해제하고, 모든 항목(심볼릭 링크 포함)이 샌드박스 내부에 머무는지 검증한 뒤에만 출력 폴더로 이동**한다(`worker.py::_extract_sandboxed` / `_verify_tree_within` / `_merge_sandbox_into`). 검증 실패 또는 해제 실패 시 샌드박스는 삭제된다.
+
+## 바이너리 출처 (Provenance)
+
+`tools/modern_shell/tiny.exe`·`zipper9_shell.dll`의 SHA-256 및 서명 상태는 `tools/modern_shell/PROVENANCE.md` 참조. 서드파티 도구(7z, zstd, lz4, unalz)는 미서명이므로 릴리스 전 해시 대조 필요.
+
 ## 대칭키 암호화와 양자 위협
 
 본 제품의 암호화는 7z AES-256(대칭키)이며, NIST ML-KEM 등 격자 기반 PQC는 구현되어 있지 않다.

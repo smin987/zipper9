@@ -1,11 +1,64 @@
-# ⚡ zipper9 v1.0.1 Release Notes / 릴리즈 노트
+# ⚡ zipper9 Release Notes / 릴리즈 노트
 
 [English (영어)](#english) | [한국어 (Korean)](#korean)
 
 ---
 
+## 🚧 zipper9 v1.0.2 (Unreleased / 미출시 — 2026-12-07 작업 중)
+> ⚠️ **이 항목은 아직 릴리스되지 않았습니다.** 바이너리/인스톨러는 v1.0.1이 최신이며, 아래 변경 사항은 다음 릴리스(v1.0.2)에 포함될 예정입니다. 버전 번호·스크린샷은 릴리스 확정 후 갱신 예정입니다.
+
+### English (Unreleased)
+
+**New**
+- **ZIP Zstandard (ZIP method 93) support** — `zipfile.ZIP_ZSTANDARD` (PEP 784, Python 3.14+). Zstandard compression for `.zip` archives (level 3, multi-threaded via `nb_workers`). 7-Zip cannot create zstd-ZIPs, so creation is handled by the stdlib; extraction is fully supported by 7-Zip ≥ 26.x. Default ZIP method from v1.0.2.
+- **`.tar.zst` creation** — TAR pipeline + `zstd -3 -T0` (multi-threaded). `.tar.zst` listing/extraction/integrity (`zstd -t`) supported.
+- **Multi-threaded `.tar.lz4`** (`-T0`, lz4 CLI default behavior made explicit).
+
+**Security**
+- **Sandboxed extraction for pre-validation-impossible archives** (password/ALZ): decrypt/extract into a temp sandbox → verify all entries (incl. symlinks) stay inside → merge into target. Mitigates Zip-Slip on header-encrypted archives.
+- **ZIP + non-ASCII password guard** — 7-Zip cannot process non-ASCII (e.g., Korean) passwords for `-tzip` (rc=2). zipper9 now blocks ZIP+non-ASCII passwords up front with a clear message; use `.7z` instead.
+- AES-256 fallback for ZIP when Zstandard+password is requested (stdlib cannot encrypt).
+- Centralized `-p` password handling with masking (`cmdline_secrets.py`) + regression tests.
+- Integrity check no longer silently passes on missing `zstd` binary (now errors).
+
+**Fixed**
+- `split_size` with `zip_method=zstd` silently ignored → falls back to 7z path.
+- Cancel during `.tar.zst` no longer leaves partial files; partial outputs cleaned on failure.
+- Progress callbacks throttled; empty directories preserved in zstd ZIPs; drive-letter / duplicate arcname collisions handled in `_collect_archive_entries()`.
+
+**Build / Docs**
+- Python **3.14+** required for source builds (binary ships 3.15). CI/release workflows pinned to 3.15.
+- README (EN/KO): `.tar.zst` two-step extraction note, Python 3.14+ requirement, ZIP Zstandard naming correction.
+- Tests: 108 passing.
+
+### 한국어 (미출시)
+
+**신규**
+- **ZIP Zstandard 지원** (ZIP method 93) — `zipfile.ZIP_ZSTANDARD`(Python 3.14+) 사용. `.zip`에 Zstandard(레벨 3, 멀티스레드 `nb_workers`) 적용. 7-Zip은 zstd ZIP을 생성할 수 없어 생성은 표준 라이브러리, 해제는 7z(≥26.x)로 처리. v1.0.2부터 기본 ZIP 방식.
+- **`.tar.zst` 생성 지원** — TAR 생성 + `zstd -3 -T0`(멀티스레드). `.tar.zst` 목록/해제/무결성(`zstd -t`) 지원.
+- **`.tar.lz4` 멀티스레드 명시** (`-T0`).
+
+**보안**
+- **헤더 암호화 아카이브용 샌드박스 해제** (ALZ 포함): 임시 샌드박스에 먼저 해제 → 전체 경로(심볼릭 링크 포함)가 샌드박스 내에 머무는지 검증 → 통과 시에만 출력 폴더로 이동 (Zip-Slip 방어).
+- **ZIP + 비ASCII(한글 등) 비밀번호 사전 차단** — 7-Zip의 `-tzip` 제약(Korean password rc=2). `.7z` 사용 안내.
+- Zstandard ZIP + 비밀번호 요청 시 AES-256(Deflate) 폴백 (stdlib 미지원).
+- 커맨드라인 비밀번호 처리 단일화(`cmdline_secrets.py`) + 마스킹 + 정적 회귀 테스트.
+- `zstd` 미설치 시 무결성 검사가 무음 성공하던 동작 → 오류 발생으로 수정.
+
+**수정**
+- `zip_method=zstd` + 분할 압축 시 분할 옵션이 무시되던 문제 → 7z 경로로 폴백.
+- `.tar.zst` 취소/실패 시 잔여 파일 방치 → 정리 로직 추가.
+- 진행률 콜백 스로틀링, zstd ZIP 내 빈 디렉터리 보존, 드라이브 문자/중복 arcname 처리.
+
+**빌드/문서**
+- 소스 빌드 **Python 3.14+ 필요** (바이너리는 3.15 동봉). CI/Release 워크플로우 3.15로 통일.
+- README(EN/KO): `.tar.zst` 2단계 해제 안내, Python 3.14+ 요구사항 명시, ZIP/Zstandard 표기 정정.
+- 테스트 **108건 통과**.
+
+---
+
 <a id="english" name="english"></a>
-# ⚡ zipper9 v1.0.1 Release (English)
+# ⚡ zipper9 v1.0.1 Release (English) — previous release
 
 Ultra-lightweight, blazing-fast multi-format archiver with modern Fluent UI, full Windows 11 context menu integration, and enterprise-grade format compliance.
 
@@ -148,7 +201,7 @@ If zipper9 brings value to your daily workflow, please consider sponsoring the d
 ---
 
 <a id="korean" name="korean"></a>
-# ⚡ zipper9 v1.0.1 릴리즈 (Korean)
+# ⚡ zipper9 v1.0.1 릴리즈 (Korean) — 이전 릴리스
 
 모던 Fluent UI, Windows 11 탐색기 우클릭 메뉴 완벽 연동, 기업 환경 100% 무료 보증 라이선스를 탑재한 초경량·초고속 멀티 포맷 아카이버 zipper9입니다.
 

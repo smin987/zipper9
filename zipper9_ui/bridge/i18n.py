@@ -852,6 +852,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "KO": "ZIP 형식은 7-Zip 제약으로 ASCII 비밀번호만 지원합니다. 한글 등 비ASCII 비밀번호는 7z 형식으로 압축해 주세요.",
         "EN": "ZIP format supports ASCII-only passwords (7-Zip limitation). For non-ASCII passwords, use the 7z format instead.",
     },
+    "err_extract_sandbox_failed": {
+        "KO": "안전 해제 샌드박스를 만들 수 없습니다. 출력 폴더의 쓰기 권한을 확인해 주세요.",
+        "EN": "Cannot create a safe extraction sandbox. Check write permission of the output folder.",
+    },
     "err_missing_zstd": {
         "KO": "Zstandard 네이티브 엔진을 찾을 수 없습니다.",
         "EN": "Zstandard native engine not found.",
