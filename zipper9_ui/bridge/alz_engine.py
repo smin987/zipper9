@@ -6,6 +6,7 @@ import time
 from typing import Callable, List, Optional
 
 from zipper9_ui.bridge.binaries import UNALZ_PATH
+from zipper9_ui.bridge.cmdline_secrets import unalz_password_args
 from zipper9_ui.bridge.i18n import t
 from zipper9_ui.bridge.runner import stream_subprocess_lines
 
@@ -28,7 +29,7 @@ def extract_alz_native(
 
     cmd = [UNALZ_PATH, "-d", abs_out_dir]
     if password:
-        cmd.extend(["-pwd", password])
+        cmd.extend(unalz_password_args(password))
     cmd.append(os.path.abspath(archive_path))
 
     cur_file = t("status_extract_alz")

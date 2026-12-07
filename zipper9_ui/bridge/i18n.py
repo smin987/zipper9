@@ -206,8 +206,8 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "EN": "Enter password...",
     },
     "chk_encrypt_filenames": {
-        "KO": "7z 파일명 암호화 (목록 숨김)",
-        "EN": "Encrypt 7z file names (Hide headers)",
+        "KO": "7z 파일명 암호화 (미체크 시 파일명 평문 노출)",
+        "EN": "Encrypt 7z file names (unencrypted names visible if unchecked)",
     },
     "chk_verify_integrity": {
         "KO": "압축 후 무결성 검사",

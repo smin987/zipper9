@@ -15,6 +15,7 @@ from zipper9_ui.bridge.binaries import (
     UNALZ_PATH,
     safe_decode_output,
 )
+from zipper9_ui.bridge.cmdline_secrets import p7z_password_arg, unalz_password_args
 from zipper9_ui.bridge.i18n import t
 
 
@@ -29,7 +30,7 @@ def list_alz_entries(archive_path: str, password: Optional[str] = None) -> List[
     abs_archive = os.path.abspath(archive_path)
     cmd = [UNALZ_PATH, "-l"]
     if password:
-        cmd.extend(["-pwd", password])
+        cmd.extend(unalz_password_args(password))
     cmd.append(abs_archive)
 
     res = subprocess.run(
@@ -182,10 +183,7 @@ def _list_compound_tar_streaming(archive_path: str, password: Optional[str] = No
 
     abs_archive = os.path.abspath(archive_path)
     cmd = [SEVEN_ZIP_PATH, "e", "-so", "-y"]
-    if password:
-        cmd.append(f"-p{password}")
-    else:
-        cmd.append("-p-")
+    cmd.append(p7z_password_arg(password, empty_marker=True))
     cmd.extend(["--", abs_archive])
 
     proc = subprocess.Popen(
@@ -302,10 +300,7 @@ def list_archive_entries(archive_path: str, password: Optional[str] = None) -> L
 
     if SEVEN_ZIP_PATH:
         cmd = [SEVEN_ZIP_PATH, "l", "-slt", "-sccUTF-8"]
-        if password:
-            cmd.append(f"-p{password}")
-        else:
-            cmd.append("-p-")
+        cmd.append(p7z_password_arg(password, empty_marker=True))
         cmd.extend(["--", abs_archive])
 
         res = subprocess.run(

@@ -47,6 +47,7 @@ from zipper9_ui.bridge.binaries import (
     safe_decode_output,
 )
 from zipper9_ui.bridge.i18n import t
+from zipper9_ui.bridge.cmdline_secrets import p7z_password_arg
 from zipper9_ui.bridge.iso_engine import compress_iso_udf_native
 from zipper9_ui.bridge.runner import (
     cleanup_corrupted_extractions,
@@ -263,10 +264,7 @@ class CompressionWorker:
         seven_zip = SEVEN_ZIP_PATH or find_7z_binary()
         if seven_zip:
             cmd = [seven_zip, "t", "-y"]
-            if password:
-                cmd.append(f"-p{password}")
-            else:
-                cmd.append("-p-")
+            cmd.append(p7z_password_arg(password, empty_marker=True))
             cmd.extend(["--", target_path])
             res = subprocess.run(
                 cmd,
@@ -285,6 +283,14 @@ class CompressionWorker:
         if lower.endswith(".zip") or ".zip." in lower:
             import zipfile
             with zipfile.ZipFile(target_path, "r") as zf:
+                # WinZip AES 암호화(compress_type == 99)는 Python 표준 zipfile 모듈이 미지원
+                if any(info.compress_type == 99 for info in zf.infolist()):
+                    raise RuntimeError(
+                        t(
+                            "err_integrity_failed",
+                            detail="AES-256 encrypted ZIP requires 7-Zip for integrity verification (Python zipfile does not support WinZip AES).",
+                        )
+                    )
                 if password:
                     zf.setpassword(password.encode("utf-8"))
                 bad_file = zf.testzip()
@@ -497,7 +503,7 @@ class CompressionWorker:
             "-bso0",
         ]
         if password:
-            cmd.extend([f"-p{password}", "-mem=AES256"])
+            cmd.extend([p7z_password_arg(password), "-mem=AES256"])
         if split_size:
             cmd.append(f"-v{split_size}")
 
@@ -537,7 +543,7 @@ class CompressionWorker:
             "-bso0",
         ]
         if password:
-            cmd.append(f"-p{password}")
+            cmd.append(p7z_password_arg(password))
             if encrypt_filenames:
                 cmd.append("-mhe=on")
         if split_size:
@@ -803,10 +809,7 @@ class CompressionWorker:
                 })
 
             cmd_decompress = [SEVEN_ZIP_PATH, "e", "-so", "-y"]
-            if password:
-                cmd_decompress.append(f"-p{password}")
-            else:
-                cmd_decompress.append("-p-")
+            cmd_decompress.append(p7z_password_arg(password, empty_marker=True))
             cmd_decompress.extend(["--", os.path.abspath(archive_path)])
 
             returncode, err_msg = run_cancellable_to_file(
@@ -863,10 +866,7 @@ class CompressionWorker:
             "-bsp1",
             "-bso0",
         ]
-        if password:
-            cmd.append(f"-p{password}")
-        else:
-            cmd.append("-p-")
+        cmd.append(p7z_password_arg(password, empty_marker=True))
 
         cmd.extend([
             f"-o{os.path.abspath(output_dir)}",
