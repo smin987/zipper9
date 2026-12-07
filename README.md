@@ -53,6 +53,7 @@
      - `7z: LZMA2 (Standard)`: Multi-threaded standard high-ratio compression powered by the native 7-Zip engine.
    - **TAR Archives (Unix / Linux / macOS Standard)**:
      - `TAR: .tar.lz4`: **LZ4 Ultra-Fast Archiving** (Decompression at RAM-bus speeds; ideal for large backups, VM disks, and game assets).
+     - `TAR: .tar.zst`: **Zstandard Fast Archiving** (Level 3, strong ratio with multi-threaded speed; balance of size and speed).
      - `TAR: .tar.gz`: Universal Unix/Linux/macOS standard tarball distribution format.
      - `TAR: .tar.xz`: Modern Linux kernel and packaging standard (XZ / LZMA2).
      - `TAR: .tar.bz2`: Classic Linux archive format (Bzip2).
@@ -78,6 +79,7 @@
 | **ZIP (Store)** | `.zip` | Raw uncompressed packaging (Instant multi-gigabyte bundling for pre-compressed videos and photos) | Encryption (AES-256), Volume Splitting, Integrity Verification |
 | **7-Zip (LZMA2)** | `.7z` | Native 7-Zip C++ multi-threaded high-ratio compression | Encryption (AES-256), **Header Encryption (Hide filenames)**, Volume Splitting, Integrity Verification |
 | **TAR (LZ4 Ultra)** | `.tar.lz4` | RAM-bus bandwidth streaming compression (Tailored for large backups and game assets) | Integrity Verification (`lz4 -t`) |
+| **TAR (Zstandard)** | `.tar.zst` | Zstandard multi-threaded compression (level 3) · balanced size/speed | Integrity Verification (`zstd -t`) |
 | **TAR (Gzip)** | `.tar.gz`, `.tgz` | Universal standard tarball distribution across Unix, Linux, and macOS | Encryption, Volume Splitting, Integrity Verification |
 | **TAR (XZ)** | `.tar.xz`, `.txz` | Modern Linux kernel and packaging standard (XZ / LZMA2) | Encryption, Volume Splitting, Integrity Verification |
 | **TAR (Bzip2)** | `.tar.bz2`, `.tbz2` | Classic Unix high-ratio archive format | Encryption, Volume Splitting, Integrity Verification |
