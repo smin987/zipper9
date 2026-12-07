@@ -47,7 +47,7 @@
    - **Real-time English / Korean language toggle** on the fly.
 2. **Comprehensive Format & High-Speed Algorithm Support**:
    - **ZIP Archives (`.zip`)**:
-     - `Zstandard (zstd)`: Meta's modern balanced high-speed & high-ratio algorithm (Default; 3-5x faster compression, 5-10x faster decompression than standard Deflate).
+     - `Deflate (Standard)`: Native 7-Zip multi-threaded standard ZIP compression (`-mx=5`, maximum cross-platform compatibility, Default).
      - `Store (Uncompressed)`: Ultra-fast packaging within seconds for pre-compressed media files (videos, photos, archives).
    - **7-Zip Archives (`.7z`)**:
      - `7z: LZMA2 (Standard)`: Multi-threaded standard high-ratio compression powered by the native 7-Zip engine.
@@ -74,7 +74,7 @@
 
 | Format & Standard | Extension | Compression Engine & Core Highlights | Supported Options |
 | :--- | :--- | :--- | :--- |
-| **ZIP (Zstandard)** | `.zip` | Meta Zstandard native multi-core engine (3-5x faster compression, 5-10x faster decompression than Deflate, **Default**) | Encryption (AES-256), Volume Splitting, Integrity Verification |
+| **ZIP (Deflate)** | `.zip` | Native 7-Zip multi-threaded standard ZIP engine (`-mx=5`, maximum compatibility, **Default**) | Encryption (AES-256), Volume Splitting, Integrity Verification |
 | **ZIP (Store)** | `.zip` | Raw uncompressed packaging (Instant multi-gigabyte bundling for pre-compressed videos and photos) | Encryption (AES-256), Volume Splitting, Integrity Verification |
 | **7-Zip (LZMA2)** | `.7z` | Native 7-Zip C++ multi-threaded high-ratio compression | Encryption (AES-256), **Header Encryption (Hide filenames)**, Volume Splitting, Integrity Verification |
 | **TAR (LZ4 Ultra)** | `.tar.lz4` | RAM-bus bandwidth streaming compression (Tailored for large backups and game assets) | Integrity Verification (`lz4 -t`) |
