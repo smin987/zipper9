@@ -36,6 +36,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y 7zip lz4 zstd xvfb
 
+      # Ubuntu 24.04-arm 의 apt 7zip(23.01)은 Zstandard(method 93) 미지원 → 업스트림 바이너리 사용
+      - name: Install modern 7-Zip (arm64 runner)
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          curl -fsSL https://www.7-zip.org/a/7z2600-linux-arm64.tar.xz -o /tmp/7z.tar.xz
+          sudo mkdir -p /opt/7z
+          sudo tar -xJf /tmp/7z.tar.xz -C /opt/7z
+          sudo ln -sf /opt/7z/7zz /usr/local/bin/7zz
+          /usr/local/bin/7zz | head -2
+
       - name: Install Native CLI Tools (macOS)
         if: runner.os == 'macOS'
         run: |

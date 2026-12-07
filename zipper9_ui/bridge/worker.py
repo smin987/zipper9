@@ -842,6 +842,7 @@ class CompressionWorker:
                 })
 
             # -T0 = 가용 코어 수만큼 멀티스레드 압축 (lz4 기본값도 auto지만 명시)
+            # 구형 lz4(<1.9.x)에서 -T0 미지원인 경우가 있어 실패하면 단일 스레드로 재시도
             cmd_lz4 = [LZ4_PATH, "-1", "-T0", "-f", "--", temp_tar, abs_output_path]
             res_lz4 = subprocess.run(
                 cmd_lz4,
@@ -851,6 +852,16 @@ class CompressionWorker:
                 creationflags=SUBPROCESS_FLAGS,
                 startupinfo=STARTUP_INFO,
             )
+            if res_lz4.returncode != 0:
+                cmd_lz4 = [LZ4_PATH, "-1", "-f", "--", temp_tar, abs_output_path]
+                res_lz4 = subprocess.run(
+                    cmd_lz4,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    creationflags=SUBPROCESS_FLAGS,
+                    startupinfo=STARTUP_INFO,
+                )
             if res_lz4.returncode != 0:
                 raise RuntimeError(t("err_lz4_compress_failed", detail=res_lz4.stderr))
 
