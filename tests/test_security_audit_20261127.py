@@ -114,6 +114,10 @@ class TestSecurityAudit20261127(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list_alz_entries(os.path.join(self.temp_dir, "bad.alz"))
 
+    @unittest.skipUnless(
+        os.path.isfile(os.path.join(PROJECT_ROOT, "crates", "zipper9_shell", "src", "lib.rs")),
+        "crates/는 .gitignore 대상이라 공개 CI에는 없음 — 로컬 전용 검증",
+    )
     def test_03_05_rust_shell_null_deref_fixed_and_release_log_guarded(self):
         """#3/#5: Rust 셸 확장에 null vtable Release가 없고 log_debug가 debug_assertions 가드됨을 검증"""
         rust_lib = os.path.join(PROJECT_ROOT, "crates", "zipper9_shell", "src", "lib.rs")

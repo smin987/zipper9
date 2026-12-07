@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -174,8 +175,9 @@ class TestAppAndDialogBilingual(unittest.TestCase):
             app.update()
             self.assertEqual(app.title(), t("app_title", lang="EN"))
             self.assertEqual(app.theme_switch.cget("text"), t("dark_mode", lang="EN"))
-            self.assertEqual(app.context_menu_switch.cget("text"), t("context_menu_toggle", lang="EN"))
-            self.assertEqual(app.archive_icon_switch.cget("text"), t("archive_icon_toggle", lang="EN"))
+            if sys.platform == "win32":
+                self.assertEqual(app.context_menu_switch.cget("text"), t("context_menu_toggle", lang="EN"))
+                self.assertEqual(app.archive_icon_switch.cget("text"), t("archive_icon_toggle", lang="EN"))
             self.assertEqual(app.btn_sponsor.cget("text"), t("btn_sponsor", lang="EN"))
             self.assertEqual(app.btn_about.cget("text"), t("btn_about_license", lang="EN"))
             self.assertEqual(app.btn_add_file.cget("text"), t("btn_add_files", lang="EN"))
@@ -189,8 +191,9 @@ class TestAppAndDialogBilingual(unittest.TestCase):
             app.update()
             self.assertEqual(app.title(), t("app_title", lang="KO"))
             self.assertEqual(app.theme_switch.cget("text"), t("dark_mode", lang="KO"))
-            self.assertEqual(app.context_menu_switch.cget("text"), t("context_menu_toggle", lang="KO"))
-            self.assertEqual(app.archive_icon_switch.cget("text"), t("archive_icon_toggle", lang="KO"))
+            if sys.platform == "win32":
+                self.assertEqual(app.context_menu_switch.cget("text"), t("context_menu_toggle", lang="KO"))
+                self.assertEqual(app.archive_icon_switch.cget("text"), t("archive_icon_toggle", lang="KO"))
             self.assertEqual(app.btn_sponsor.cget("text"), t("btn_sponsor", lang="KO"))
             self.assertEqual(app.btn_about.cget("text"), t("btn_about_license", lang="KO"))
             self.assertEqual(app.btn_add_file.cget("text"), t("btn_add_files", lang="KO"))

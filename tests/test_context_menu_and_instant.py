@@ -23,6 +23,7 @@ from zipper9_ui.bridge.instant_ops import (
     is_archive_password_protected,
 )
 from zipper9_ui.bridge.worker import CompressionWorker, find_7z_binary, list_archive_entries
+from zipper9_ui.bridge.binaries import UNALZ_PATH
 
 
 class TestContextMenuAndInstant(unittest.TestCase):
@@ -123,6 +124,10 @@ class TestContextMenuAndInstant(unittest.TestCase):
         self.assertEqual(action, "LAUNCH_GUI", "암호화 파일에 대해 LAUNCH_GUI를 반환하지 않았습니다!")
         print("Instant extract password-protected -> LAUNCH_GUI trigger verified successfully!")
 
+    @unittest.skipUnless(
+        UNALZ_PATH is not None,
+        "unalz 바이너리를 찾을 수 없음 (Windows 외 플랫폼 등)",
+    )
     @patch("zipper9_ui.bridge.instant_ops.show_native_notification")
     def test_instant_extract_alz(self, mock_notify):
         """ALZ(.alz) 아카이브 우클릭 즉시 해제 및 파일 검증"""

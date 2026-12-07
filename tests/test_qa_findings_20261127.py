@@ -156,6 +156,10 @@ class TestQaFindings20261127(unittest.TestCase):
             f"즉시 해제 취소 시 _cleanup_corrupted_extractions가 1회만 실행되어야 합니다 (실제: {spy_cleanup.call_count}회).",
         )
 
+    @unittest.skipUnless(
+        os.path.isfile(os.path.join(PROJECT_ROOT, "crates", "zipper9_shell", "src", "lib.rs")),
+        "crates/는 .gitignore 대상이라 공개 CI에는 없음 — 로컬 전용 검증",
+    )
     def test_rust_shell_has_no_hardcoded_local_path_and_supports_txz_tbz2(self):
         """#4: Rust 셸 확장에 개발자 로컬 경로 하드코딩이 없고 .txz/.tbz2/.dmg/.pkg/.z01을 지원해야 함"""
         rust_lib = os.path.join(PROJECT_ROOT, "crates", "zipper9_shell", "src", "lib.rs")
