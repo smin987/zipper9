@@ -47,7 +47,7 @@
    - **Real-time English / Korean language toggle** on the fly.
 2. **Comprehensive Format & High-Speed Algorithm Support**:
    - **ZIP Archives (`.zip`)**:
-     - `Zstandard (멀티코어)`: ZIP Zstandard 압축 지원 (v1.0.2~ 예정) — 현재 v1.0.1은 7-Zip Deflate(`-mx=5`, 범용 호환성 최대)가 Default입니다.
+     - `Standard Compression (Zstandard)`: Zstandard multicore compression (default from v1.0.2).
      - `Store (Uncompressed)`: Ultra-fast packaging within seconds for pre-compressed media files (videos, photos, archives).
    - **7-Zip Archives (`.7z`)**:
      - `7z: LZMA2 (Standard)`: Multi-threaded standard high-ratio compression powered by the native 7-Zip engine.
@@ -75,7 +75,7 @@
 
 | Format & Standard | Extension | Compression Engine & Core Highlights | Supported Options |
 | :--- | :--- | :--- | :--- |
-| **ZIP (Zstandard, v1.0.2~)** | `.zip` | Zstandard multi-threaded compression (planned v1.0.2; current v1.0.1 uses 7-Zip Deflate `-mx=5`) | Encryption (AES-256), Volume Splitting, Integrity Verification |
+| **ZIP (Zstandard, Default / v1.0.2~)** | `.zip` | Zstandard multi-threaded compression (default from v1.0.2; balanced speed/ratio) | Encryption (AES-256), Volume Splitting, Integrity Verification |
 | **ZIP (Store)** | `.zip` | Raw uncompressed packaging (Instant multi-gigabyte bundling for pre-compressed videos and photos) | Encryption (AES-256), Volume Splitting, Integrity Verification |
 | **7-Zip (LZMA2)** | `.7z` | Native 7-Zip C++ multi-threaded high-ratio compression | Encryption (AES-256), **Header Encryption (Hide filenames)**, Volume Splitting, Integrity Verification |
 | **TAR (LZ4 Ultra)** | `.tar.lz4` | RAM-bus bandwidth streaming compression (Tailored for large backups and game assets) | Integrity Verification (`lz4 -t`) |

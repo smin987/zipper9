@@ -177,6 +177,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "KO": "TAR: .tar (무압축 Tarball)",
         "EN": "TAR: .tar (Tarball · Uncompressed)",
     },
+    "algo_extra_tarzst": {
+        "KO": "TAR: .tar.zst (Zstandard · 고속/고압축)",
+        "EN": "TAR: .tar.zst (Zstandard · Fast & Ratio)",
+    },
     "algo_extra_iso": {
         "KO": "ISO: .iso (UDF · 광학 디스크 이미지)",
         "EN": "ISO: .iso (UDF · Optical Disc Image)",
@@ -752,6 +756,14 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "KO": "2/2단계: LZ4 초고속 압축 중...",
         "EN": "Step 2/2: Fast LZ4 compression...",
     },
+    "status_compress_zstd_step1": {
+        "KO": "1/2단계: TAR 아카이빙 중...",
+        "EN": "Step 1/2: Archiving TAR...",
+    },
+    "status_compress_zstd_step2": {
+        "KO": "2/2단계: Zstandard 압축 중...",
+        "EN": "Step 2/2: Compressing with Zstandard...",
+    },
     "status_extract_lz4_step1": {
         "KO": "1/2단계: LZ4 초고속 해제 중...",
         "EN": "Step 1/2: Fast LZ4 decompression...",
@@ -836,6 +848,14 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "KO": "LZ4 네이티브 엔진을 찾을 수 없습니다.",
         "EN": "LZ4 native engine not found.",
     },
+    "err_pwd_nonascii_zip": {
+        "KO": "ZIP 형식은 7-Zip 제약으로 ASCII 비밀번호만 지원합니다. 한글 등 비ASCII 비밀번호는 7z 형식으로 압축해 주세요.",
+        "EN": "ZIP format supports ASCII-only passwords (7-Zip limitation). For non-ASCII passwords, use the 7z format instead.",
+    },
+    "err_missing_zstd": {
+        "KO": "Zstandard 네이티브 엔진을 찾을 수 없습니다.",
+        "EN": "Zstandard native engine not found.",
+    },
     "err_missing_unalz": {
         "KO": "unalz 엔진을 찾을 수 없습니다. tools/unalz/unalz.exe 파일이 필요합니다.",
         "EN": "unalz engine not found. tools/unalz/unalz binary is required.",
@@ -855,6 +875,10 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
     "err_lz4_compress_failed": {
         "KO": "LZ4 압축 실패:\n{detail}",
         "EN": "LZ4 compression failed:\n{detail}",
+    },
+    "err_zstd_compress_failed": {
+        "KO": "Zstandard 압축 실패:\n{detail}",
+        "EN": "Zstandard compression failed:\n{detail}",
     },
     "err_lz4_extract_failed": {
         "KO": "LZ4 해제 실패:\n{detail}",

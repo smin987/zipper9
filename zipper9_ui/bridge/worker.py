@@ -16,7 +16,11 @@ import subprocess
 import tarfile
 import threading
 import time
+import zipfile
 from typing import Callable, List, Optional, Set
+
+# ZIP Zstandard(MT) 팩토리 치환을 직렬화하는 전역 락
+_ZSTD_MT_LOCK = threading.Lock()
 
 from zipper9_ui.bridge.alz_engine import extract_alz_native
 from zipper9_ui.bridge.archive_lister import (
@@ -176,7 +180,10 @@ class CompressionWorker:
 
         if password and fmt not in ("zip", "7z"):
             raise ValueError(t("err_pwd_not_supported", fmt=fmt.upper()))
-        if split_size and fmt in ("iso", "tar.lz4"):
+        # 7-Zip 제약: -tzip 경로는 비ASCII(한글 등) 비밀번호를 처리하지 못함(rc=2).
+        if password and fmt == "zip" and any(ord(c) > 127 for c in password):
+            raise ValueError(t("err_pwd_nonascii_zip"))
+        if split_size and fmt in ("iso", "tar.lz4", "tar.zst"):
             raise ValueError(t("err_split_not_supported", fmt=fmt.upper()))
 
         if fmt == "7z":
@@ -193,6 +200,8 @@ class CompressionWorker:
             )
         elif fmt == "tar.lz4":
             self._compress_tar_lz4_native(source_paths, output_archive_path, on_progress, start_time)
+        elif fmt == "tar.zst":
+            self._compress_tar_zstd_native(source_paths, output_archive_path, on_progress, start_time)
         elif fmt == "iso":
             self._compress_iso_udf_native(
                 source_paths,
@@ -242,7 +251,25 @@ class CompressionWorker:
         target_path = os.path.abspath(target_path)
         lower = target_path.lower()
 
-        # 2. LZ4 / TAR.LZ4 전용 네이티브 무결성 검사 (lz4 -t)
+        # 2. ZSTD / TAR.ZST 전용 네이티브 무결성 검사 (zstd -t)
+        if lower.endswith(".tar.zst") or lower.endswith(".zst"):
+            zstd_bin = ZSTD_PATH or find_zstd_binary()
+            if not zstd_bin:
+                raise RuntimeError(t("err_missing_zstd"))
+            res = subprocess.run(
+                [zstd_bin, "-t", "--", target_path],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                creationflags=SUBPROCESS_FLAGS,
+                startupinfo=STARTUP_INFO,
+            )
+            if res.returncode == 0:
+                return True
+            err_detail = res.stderr.strip() or res.stdout.strip()
+            raise RuntimeError(t("err_integrity_failed", detail=err_detail or f"Exit code {res.returncode}"))
+
+        # 2-1. LZ4 / TAR.LZ4 전용 네이티브 무결성 검사 (lz4 -t)
         if lower.endswith(".tar.lz4") or lower.endswith(".lz4"):
             lz4_bin = LZ4_PATH or find_lz4_binary()
             if lz4_bin:
@@ -320,7 +347,7 @@ class CompressionWorker:
         self._cancelled = False
         start_time = time.time()
         lower_name = archive_path.lower()
-        compound_tar_exts = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
+        compound_tar_exts = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst")
         preexisting_top_names: Set[str] = (
             set(os.listdir(output_dir)) if os.path.isdir(output_dir) else set()
         )
@@ -481,6 +508,12 @@ class CompressionWorker:
         password: Optional[str] = None,
         split_size: Optional[str] = None,
     ):
+        if zip_method == "zstd" and not password and not split_size:
+            # 암호화 없는 Zstandard ZIP은 Python stdlib(zipfile.ZIP_ZSTANDARD)으로 생성합니다.
+            # (7-Zip은 Zstd ZIP을 생성할 수 없음. Python 3.14+ 필요, 미지원 환경이면 7z Deflate로 폴백)
+            if hasattr(zipfile, "ZIP_ZSTANDARD"):
+                return self._compress_zip_zstd_native(source_paths, output_zip_path, on_progress, start_time)
+
         if not SEVEN_ZIP_PATH:
             raise RuntimeError(t("err_missing_7z"))
 
@@ -510,6 +543,114 @@ class CompressionWorker:
         with temp_listfile(target_paths) as list_path:
             cmd.extend([abs_output_path, f"@{list_path}"])
             self._execute_with_progress(cmd, on_progress, start_time, default_title=t("status_compress_zip"), cwd=base_dir)
+
+    def _collect_archive_entries(self, source_paths: List[str]):
+        """source_paths → [(절대경로, arcname)] 목록. prepare_archive_sources 규칙을 따른다."""
+        base_dir, target_paths = _prepare_archive_sources(source_paths)
+        entries: List[tuple] = []
+
+        def add_dir(root_abs: str, arc_root: str) -> None:
+            for dirpath, dirnames, files in os.walk(root_abs):
+                for name in files:
+                    full = os.path.join(dirpath, name)
+                    rel = os.path.relpath(full, root_abs)
+                    arc = os.path.join(arc_root, rel).replace(os.sep, "/")
+                    entries.append((full, arc))
+                # 빈 디렉터리도 보존 (arcname에 trailing slash 없이 저장하고, 기록 시 ZipInfo로 dir 속성 부여)
+                if not files and not dirnames:
+                    rel_dir = os.path.relpath(dirpath, root_abs)
+                    arc = (arc_root if rel_dir == "." else os.path.join(arc_root, rel_dir)).replace(os.sep, "/").rstrip("/")
+                    if arc:
+                        entries.append((None, arc))
+
+        if base_dir:
+            for item in target_paths:
+                full = os.path.join(base_dir, item)
+                if os.path.isdir(full):
+                    add_dir(full, item.replace(os.sep, "/"))
+                else:
+                    entries.append((full, item.replace(os.sep, "/")))
+        else:
+            for p in target_paths:
+                drive, rest = os.path.splitdrive(p)
+                prefix = f"{drive[0]}/" if drive else ""
+                body = rest.lstrip("/\\")
+                if os.path.isdir(p):
+                    arc_root = (prefix + body).rstrip("/") or (drive[0] if drive else "root")
+                    add_dir(p, arc_root)
+                else:
+                    arc = (prefix + body) or (f"{drive[0]}/" if drive else "file")
+                    entries.append((p, arc))
+        return entries
+
+    # --- 1-b. Zstandard ZIP 압축 (Python stdlib zipfile.ZIP_ZSTANDARD) ---
+    def _compress_zip_zstd_native(self, source_paths: List[str], output_zip_path: str, on_progress, start_time: float):
+        abs_output_path = os.path.abspath(output_zip_path)
+        self._remove_existing_output(abs_output_path)
+
+        entries = self._collect_archive_entries(source_paths)
+        total = max(len(entries), 1)
+
+        # stdlib zipfile은 ZstdCompressor에 level만 전달한다(nb_workers 전달 불가).
+        # nb_workers를 주입한 팩토리로 일시적으로 교체해 Zstandard를 멀티스레드로 돌린다.
+        # 모듈 전역 속성 치환이므로 락으로 직렬화하고, 호출자의 kwargs는 존중한다.
+        zstd_mod = None
+        orig_factory = None
+        workers = min(16, os.cpu_count() or 1)
+        if workers > 1:
+            try:
+                import compression.zstd as zstd_mod
+                NB = getattr(zstd_mod.CompressionParameter, "nb_workers", None)
+                LVL = getattr(zstd_mod.CompressionParameter, "compression_level", None)
+                if NB is not None and LVL is not None:
+                    orig_factory = zstd_mod.ZstdCompressor
+
+                    def _mt_factory(level=None, **kwargs):  # noqa: F811
+                        opts = dict(kwargs.get("options") or {})
+                        kwargs.pop("options", None)
+                        if level is not None:
+                            opts[LVL] = level
+                        opts.setdefault(NB, workers)
+                        return orig_factory(options=opts, **kwargs)
+            except Exception:
+                zstd_mod = None
+                orig_factory = None
+
+        last_progress = 0.0
+        with _ZSTD_MT_LOCK:
+            if orig_factory is not None and zstd_mod is not None:
+                zstd_mod.ZstdCompressor = _mt_factory
+            try:
+                with zipfile.ZipFile(abs_output_path, "w", compression=zipfile.ZIP_ZSTANDARD) as zf:
+                    for i, (src, arc) in enumerate(entries, 1):
+                        if getattr(self, "_cancelled", False):
+                            raise RuntimeError(t("err_cancelled"))
+                        if src is None:
+                            zf.mkdir(arc)
+                        else:
+                            zf.write(src, arc)
+                        if on_progress:
+                            now = time.time()
+                            if i == total or now - last_progress >= 0.05:
+                                last_progress = now
+                                on_progress({
+                                    "file": os.path.basename(src) if src else arc,
+                                    "processed": i,
+                                    "total": total,
+                                    "percentage": float(int(i * 100 / total)),
+                                    "elapsed": now - start_time,
+                                })
+            except Exception:
+                # 실패 시 불완전 아카이브 잔재를 남기지 않음
+                try:
+                    if os.path.isfile(abs_output_path):
+                        os.remove(abs_output_path)
+                except OSError:
+                    pass
+                raise
+            finally:
+                if orig_factory is not None and zstd_mod is not None:
+                    zstd_mod.ZstdCompressor = orig_factory
 
     # --- 2. 네이티브 7z 압축 (반디집 표준 속도 & 멀티코어) ---
     def _compress_7z_native(
@@ -689,7 +830,8 @@ class CompressionWorker:
                     "elapsed": time.time() - start_time,
                 })
 
-            cmd_lz4 = [LZ4_PATH, "-1", "-f", "--", temp_tar, abs_output_path]
+            # -T0 = 가용 코어 수만큼 멀티스레드 압축 (lz4 기본값도 auto지만 명시)
+            cmd_lz4 = [LZ4_PATH, "-1", "-T0", "-f", "--", temp_tar, abs_output_path]
             res_lz4 = subprocess.run(
                 cmd_lz4,
                 capture_output=True,
@@ -700,6 +842,74 @@ class CompressionWorker:
             )
             if res_lz4.returncode != 0:
                 raise RuntimeError(t("err_lz4_compress_failed", detail=res_lz4.stderr))
+
+            if on_progress:
+                on_progress({
+                    "file": t("status_worker_done"),
+                    "processed": 100,
+                    "total": 100,
+                    "percentage": 100.0,
+                    "elapsed": time.time() - start_time,
+                })
+
+    # --- 4.5 네이티브 TAR.ZST 압축 (Zstandard 균형 모드) ---
+    def _compress_tar_zstd_native(self, source_paths: List[str], output_path: str, on_progress, start_time: float):
+        if not SEVEN_ZIP_PATH:
+            raise RuntimeError(t("err_missing_7z"))
+        if not ZSTD_PATH:
+            raise RuntimeError(t("err_missing_zstd"))
+
+        base_dir, target_paths = _prepare_archive_sources(source_paths)
+        abs_output_path = os.path.abspath(output_path)
+        self._remove_existing_output(abs_output_path)
+
+        with temp_filepath("zipper9_zstd_", ".tar") as temp_tar:
+            # 1단계: C++ 네이티브 초고속 TAR 생성
+            if on_progress:
+                on_progress({
+                    "file": t("status_compress_zstd_step1"),
+                    "processed": 30,
+                    "total": 100,
+                    "percentage": 30.0,
+                    "elapsed": time.time() - start_time,
+                })
+
+            self._create_temp_tar(target_paths, temp_tar, base_dir)
+
+            # 2단계: Zstandard 네이티브 압축 (기본 레벨 3)
+            if on_progress:
+                on_progress({
+                    "file": t("status_compress_zstd_step2"),
+                    "processed": 70,
+                    "total": 100,
+                    "percentage": 70.0,
+                    "elapsed": time.time() - start_time,
+                })
+
+            # -T0 = 가용 코어 수만큼 멀티스레드 압축 (zstd 기본값은 단일 스레드)
+            # stdout 스트림 방식으로 실행하여 취소(Cancel) 시 즉시 중단되고, 실패 시 잔여 파일을 정리한다.
+            cmd_zstd = [ZSTD_PATH, "-3", "-T0", "-q", "-f", "-c", "--", temp_tar]
+            try:
+                returncode, err_msg = run_cancellable_to_file(
+                    cmd=cmd_zstd,
+                    out_file_path=abs_output_path,
+                    is_cancelled=lambda: self._cancelled,
+                    on_process_change=self._set_current_process,
+                )
+            except BaseException:
+                if os.path.isfile(abs_output_path):
+                    try:
+                        os.remove(abs_output_path)
+                    except OSError:
+                        pass
+                raise
+            if returncode != 0:
+                if os.path.isfile(abs_output_path):
+                    try:
+                        os.remove(abs_output_path)
+                    except OSError:
+                        pass
+                raise RuntimeError(t("err_zstd_compress_failed", detail=err_msg))
 
             if on_progress:
                 on_progress({

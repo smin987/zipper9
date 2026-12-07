@@ -19,7 +19,7 @@ from zipper9_ui.bridge.cmdline_secrets import p7z_password_arg, unalz_password_a
 from zipper9_ui.bridge.i18n import t
 
 
-COMPOUND_TAR_EXTS = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
+COMPOUND_TAR_EXTS = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst")
 
 
 def list_alz_entries(archive_path: str, password: Optional[str] = None) -> List[dict]:

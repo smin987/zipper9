@@ -136,6 +136,7 @@ EXTRA_ALGO_KEYS = [
     "algo_extra_iso",
     "algo_extra_tarxz",
     "algo_extra_tarbz2",
+    "algo_extra_tarzst",
     "algo_extra_tar",
 ]
 
@@ -959,6 +960,8 @@ class Zipper9App(ctk.CTk):
                 return t(k, lang=target_lang)
             if ".tar.bz2" in text and "tarbz2" in k:
                 return t(k, lang=target_lang)
+            if ".tar.zst" in text and "tarzst" in k:
+                return t(k, lang=target_lang)
             if (".tar " in text or text.endswith(".tar") or "무압축 Tarball" in text or "Uncompressed" in text) and k == "algo_extra_tar":
                 return t(k, lang=target_lang)
         return text
@@ -1127,6 +1130,8 @@ class Zipper9App(ctk.CTk):
                 algo_disp = "TAR (.tar.xz)"
             elif ".tar.bz2" in extra_val:
                 algo_disp = "TAR (.tar.bz2)"
+            elif ".tar.zst" in extra_val:
+                algo_disp = "TAR (.tar.zst)"
             elif ".tar" in extra_val:
                 algo_disp = "TAR (.tar)"
 
@@ -2802,18 +2807,18 @@ class Zipper9App(ctk.CTk):
             ext = ".7z"
             filetypes = [(f"7-Zip {archive_label}", "*.7z"), (all_files_label, "*.*")]
             fmt_type = "7z"
-            zip_method = "deflate"
+            zip_method = "zstd"
             level_val = 5
         elif choice_key == "lz4":
             ext = ".tar.lz4"
             filetypes = [(f"LZ4 TAR {archive_label}", "*.tar.lz4;*.lz4"), (all_files_label, "*.*")]
             fmt_type = "tar.lz4"
-            zip_method = "deflate"
+            zip_method = "zstd"
         elif choice_key == "targz":
             ext = ".tar.gz"
             filetypes = [(f"Gzip TAR {archive_label}", "*.tar.gz;*.tgz"), (all_files_label, "*.*")]
             fmt_type = "tar.gz"
-            zip_method = "deflate"
+            zip_method = "zstd"
         elif choice_key == "extra":
             extra_val = self.combo_extra_algo.get()
             if "Store" in extra_val or "무압축 (Store" in extra_val:
@@ -2830,17 +2835,22 @@ class Zipper9App(ctk.CTk):
                 ext = ".tar.xz"
                 filetypes = [(f"XZ TAR {archive_label}", "*.tar.xz;*.txz"), (all_files_label, "*.*")]
                 fmt_type = "tar.xz"
-                zip_method = "deflate"
+                zip_method = "zstd"
             elif ".tar.bz2" in extra_val:
                 ext = ".tar.bz2"
                 filetypes = [(f"Bzip2 TAR {archive_label}", "*.tar.bz2;*.tbz2"), (all_files_label, "*.*")]
                 fmt_type = "tar.bz2"
-                zip_method = "deflate"
+                zip_method = "zstd"
+            elif ".tar.zst" in extra_val:
+                ext = ".tar.zst"
+                filetypes = [(f"Zstandard TAR {archive_label}", "*.tar.zst;*.zst"), (all_files_label, "*.*")]
+                fmt_type = "tar.zst"
+                zip_method = "zstd"
             elif ".tar" in extra_val:
                 ext = ".tar"
                 filetypes = [(f"TAR {archive_label}", "*.tar"), (all_files_label, "*.*")]
                 fmt_type = "tar"
-                zip_method = "deflate"
+                zip_method = "zstd"
             else:
                 ext = ".zip"
                 filetypes = [(f"ZIP {archive_label}", "*.zip"), (all_files_label, "*.*")]
@@ -2863,7 +2873,13 @@ class Zipper9App(ctk.CTk):
             if hasattr(self, "entry_password"):
                 self.entry_password.delete(0, "end")
             return
-        if split_val and fmt_type in ("iso", "tar.lz4"):
+        # 7-Zip 제약: -tzip 경로는 비ASCII(한글 등) 비밀번호 불가 → 저장 다이얼로그 열기 전에 차단
+        if pwd_val and fmt_type == "zip" and any(ord(c) > 127 for c in pwd_val):
+            messagebox.showinfo(t("dialog_info", lang=lang), t("err_pwd_nonascii_zip", lang=lang))
+            if hasattr(self, "entry_password"):
+                self.entry_password.delete(0, "end")
+            return
+        if split_val and fmt_type in ("iso", "tar.lz4", "tar.zst"):
             messagebox.showinfo(t("dialog_info", lang=lang), t("msg_format_no_split", lang=lang, fmt=fmt_type.upper()))
             if hasattr(self, "combo_split"):
                 self.combo_split.set(t("split_preset_none", lang=lang))
